@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.config import STATIC_DIR
-from app.routers import admin, auth, banks, exams, practice, records, reports, self_tests
+from app.routers import admin, auth, banks, catalog, exams, practice, records, reports, self_tests
 from app.services.bootstrap import bootstrap
 from app.services.registration import cleanup_loop
 from app.services.dto import forbidden_keys, forbidden_tokens
@@ -80,6 +80,7 @@ async def server_time_and_answer_guard(request: Request, call_next):
 
 app.include_router(auth.router)
 app.include_router(banks.router)
+app.include_router(catalog.router)
 app.include_router(practice.router)
 app.include_router(records.router)
 app.include_router(exams.router)

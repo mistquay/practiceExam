@@ -14,8 +14,12 @@ STATIC_DIR = REPO_ROOT / "static"
 FIXTURES_DIR = REPO_ROOT / "fixtures"
 TEMPLATES_YAML = FIXTURES_DIR / "paper_templates.yaml"
 SPECIALTIES_YAML = FIXTURES_DIR / "specialties.yaml"
+SUBJECT_CATALOG_YAML = FIXTURES_DIR / "subject_catalog.yaml"
 
-COOKIE_NAME = os.getenv("EXAM_SESSION_COOKIE", "exam_session")
+# 「今日」「连续学习天数」按本地日期计算；默认北京时间（UTC+8）
+LOCAL_UTC_OFFSET_HOURS = int(os.getenv("EXAM_UTC_OFFSET_HOURS", "8"))
+
+COOKIE_NAME =os.getenv("EXAM_SESSION_COOKIE", "exam_session")
 SESSION_TTL_SECONDS = int(os.getenv("EXAM_SESSION_TTL", str(12 * 3600)))
 COOKIE_SECURE = os.getenv("EXAM_COOKIE_SECURE", "0") == "1"
 

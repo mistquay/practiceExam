@@ -209,6 +209,8 @@ def confirm(conn, user, token):
                 conn.execute("INSERT INTO question_tags VALUES (?,?,?,?)", (bank, q.stable_id, kind, value))
         conn.execute("UPDATE source_files SET question_count=(SELECT COUNT(*) FROM question_sources qs "
                      "WHERE qs.source_file_id=source_files.id) WHERE bank_version_id=?", (bank,))
+        from app.services.subjects import sync_subjects
+        sync_subjects(conn, bank)
         audit.log(conn, user["employee_no"], "bank.import", f"bank_versions:{bank}", at=at, after=stored["summary"])
     # 数据已提交，临时文件清理失败不能把成功导入报告为失败。
     try:

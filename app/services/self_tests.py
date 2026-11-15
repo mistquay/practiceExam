@@ -20,7 +20,8 @@ def scope(conn, user, body):
     sql, params = selection(conn, user, bank=bank, person_category=body.person_category,
                             tags=body.tags, source_file_ids=body.source_file_ids,
                             specialty_codes=body.specialty_codes or ([body.specialty_code] if body.specialty_code else []),
-                            scope_mode=body.scope_mode)
+                            scope_mode=body.scope_mode, subject_ids=body.subject_ids,
+                            elective_subject_id=body.elective_subject_id)
     return bank, sql, params
 
 
@@ -76,7 +77,8 @@ def start(conn, user, body):
         config = {'bank_id': bank, 'person_category': body.person_category,
                   'specialty_code': body.specialty_code, 'tags': body.tags,
                   'specialty_codes': body.specialty_codes, 'scope_mode': body.scope_mode,
-                  'source_file_ids': body.source_file_ids, 'counts': {q: counts.get(q, 0) for q in QTYPES},
+                  'source_file_ids': body.source_file_ids, 'subject_ids': body.subject_ids,
+                  'elective_subject_id': body.elective_subject_id, 'counts': {q: counts.get(q, 0) for q in QTYPES},
                   'duration_min': body.duration_min, 'total_score': 100,
                   'score_rule': 'equal_cents_remainder_by_sequence', 'grading': 'objective_then_self_review'}
         specialty_snapshot = ';'.join(body.specialty_codes) or body.specialty_code

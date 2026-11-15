@@ -122,6 +122,9 @@ def bootstrap() -> dict:
         with write_tx(conn):
             from app.services.question_sources import seed_legacy_sources
             seed_legacy_sources(conn)
+            from app.services.subjects import sync_subjects
+            for (bank_id,) in conn.execute("SELECT id FROM bank_versions").fetchall():
+                sync_subjects(conn, bank_id)
             specialties = _sync_specialties(conn)
             templates = _sync_templates(conn, at)
             admin_id = ensure_admin(conn, at)
