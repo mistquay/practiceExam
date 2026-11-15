@@ -113,7 +113,7 @@ const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source)
 const httpUrl = moduleUrl(readFileSync("static/api/http.js", "utf8"));
 const { requestWithMeta, ApiError } = await import(httpUrl);
 const examSource = readFileSync("static/api/exam.js", "utf8").replace('"./http.js"', JSON.stringify(httpUrl));
-const { startExam, getAttempt } = await import(moduleUrl(examSource));
+const { getAttempt } = await import(moduleUrl(examSource));
 const { createCountdown } = await import(moduleUrl(readFileSync("static/components/countdown.js", "utf8")));
 const live = JSON.parse(process.env.TIME_REGRESSION_RESPONSE);
 const bodyNow = "2026-11-12T06:44:51+00:00";
@@ -151,15 +151,14 @@ for (const [body, header, dateHeader, expected] of cases) {
   mock({ server_now: body }, headers);
   const result = await requestWithMeta("GET", "/test");
   assert.equal(result.serverDate, iso(expected));
-  // 开考和重连都必须使用已校验的时间，不能再被坏 body 值覆盖。
-  assert.equal((await startExam({ batchId: 1, templateId: 1 })).server_now, iso(expected));
+  // 重连必须使用已校验的时间，不能再被坏 body 值覆盖（开考接口已随公司考试入口移除）。
   assert.equal((await getAttempt(1)).server_now, iso(expected));
 }
 for (const badHeaders of [{}, { Date: "bad date" }, { Date: duplicate },
                            { Date: duplicate, "Server-Now": "bad header" }]) {
   mock({ server_now: "invalid body" }, badHeaders);
   for (const run of [() => requestWithMeta("GET", "/test"),
-                     () => startExam({}), () => getAttempt(1)]) {
+                     () => getAttempt(1)]) {
     await assert.rejects(run, (error) => error instanceof ApiError
       && !(error instanceof RangeError) && /服务端未返回有效时间/.test(error.message));
   }
@@ -192,4 +191,4 @@ console.log(`ESM server time regression passed (${calls} fetch calls)`);
         capture_output=True, cwd=REPO_ROOT, env=env, timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "ESM server time regression passed (51 fetch calls)" in result.stdout
+    assert "ESM server time regression passed (35 fetch calls)" in result.stdout
