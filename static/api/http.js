@@ -168,4 +168,5 @@ export function listOf(data, key) {
 export const get = (path, query) => request("GET", path, { query });
 export const post = (path, body) => request("POST", path, { body });
 export const patch = (path, body) => request("PATCH", path, { body });
+export const put = (path, body) => request("PUT", path, { body });
 export const del = (path) => request("DELETE", path);

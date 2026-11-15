@@ -1,0 +1,81 @@
+// 模拟考试：默认按「我的大纲」一键开考；从题库页带来科目时按所选科目组卷。原自由组卷收进「自定义组卷」。
+import { post, requestWithMeta } from "../api/http.js";
+import { getDimension } from "../api/banks.js";
+import { loadProfile, profileLabel } from "../state/profile.js";
+import { scopeParams, syllabusScope } from "../components/scope.js";
+import { TYPES } from "../components/self-test-counts.js";
+import { renderSelfTestPicker } from "./self-test-picker.js";
+import { h, mount, loading, errorBox } from "../components/dom.js";
+import { toastError } from "../components/toast.js";
+
+// 第一版试卷口径（README 待确认项 4）：100 题，单选 40 / 多选 30 / 判断 30，60 分钟
+const PLAN = { "单选题": 40, "多选题": 30, "判断题": 30, "简答题": 0 };
+const DURATION = 60;
+
+export async function render(view, { navigate, query }) {
+  mount(view, loading());
+  let data;
+  try { data = await loadProfile(); } catch (err) { mount(view, errorBox(err)); return; }
+  const subjectIds = query.getAll("subject_ids").map(Number).filter(Boolean);
+  const scope = subjectIds.length
+    ? { bankId: data.bank_id, subjectIds, person: query.get("person") || data.profile?.person_category || null }
+    : syllabusScope(data);
+
+  const quick = h("section", { class: "card plan", "aria-labelledby": "mock-title" });
+  const custom = h("details", { class: "card disclosure", ontoggle: openCustom },
+    h("summary", null, "自定义组卷：按人员题库、专业、标签、来源和题型数量自由组卷"));
+  mount(view, h("div", { class: "page-head" }, h("div", null, h("h1", null, "模拟考试"),
+    h("p", null, "非正式成绩，交卷后服务端判分；简答题由本人对照参考答案自评。"))), quick, custom);
+
+  if (!scope) {
+    mount(quick, h("h2", { class: "card-title", id: "mock-title" }, "按大纲模拟考试"),
+      h("p", { class: "hint" }, "先设置你的学习方向，系统才能按大纲组卷。"),
+      h("div", { class: "actions" }, h("button", { type: "button", class: "btn btn-primary", onclick: () => navigate("/?setup=1") }, "设置学习方向")));
+    return;
+  }
+
+  mount(quick, loading("正在统计题量…"));
+  let inventory;
+  try { inventory = (await post("/api/self-tests/inventory", scopeParams(scope))).counts; }
+  catch (err) { mount(quick, errorBox(err)); return; }
+  const counts = Object.fromEntries(TYPES.map((t) => [t, Math.min(PLAN[t], inventory[t] || 0)]));
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const planned = Object.values(PLAN).reduce((a, b) => a + b, 0);
+  const label = subjectIds.length ? `所选 ${subjectIds.length} 个科目` : profileLabel(data);
+  const start = h("button", { type: "button", class: "btn btn-primary btn-lg", disabled: total === 0, onclick: begin },
+    `开始考试 · ${total} 题 / ${DURATION} 分钟`);
+
+  mount(quick,
+    h("h2", { class: "card-title", id: "mock-title" }, subjectIds.length ? "按所选科目模拟考试" : "按大纲模拟考试"),
+    h("p", { class: "plan-lead" }, "范围：", h("b", null, label), "。随机抽题，总分 100 分，60 分及格。"),
+    h("div", { class: "kpis", style: "padding:0;margin-top:1rem;grid-template-columns:repeat(auto-fit,minmax(120px,1fr))" },
+      TYPES.filter((t) => PLAN[t]).map((t) => h("div", { class: "kpi" }, h("span", { class: "k" }, t),
+        h("span", { class: "v" }, counts[t], h("small", null, "题")),
+        h("span", { class: "d" }, `范围内共 ${inventory[t] || 0} 题`)))),
+    total < planned && total > 0
+      ? h("p", { class: "alert alert-warning", style: "margin-top:1rem" }, `范围内题量不足 ${planned} 题，将按现有 ${total} 题组卷。`) : null,
+    total === 0 ? h("p", { class: "alert alert-warning", style: "margin-top:1rem" }, "范围内没有可自动判分的题，请换个范围或用自定义组卷。") : null,
+    h("div", { class: "actions" }, start,
+      subjectIds.length ? h("a", { class: "btn btn-ghost", href: "#/mock" }, "改为按大纲") : null));
+
+  async function begin() {
+    if (!window.confirm(`开始模拟考试？共 ${total} 题，限时 ${DURATION} 分钟。`)) return;
+    start.disabled = true;
+    try {
+      const { data: res } = await requestWithMeta("POST", "/api/self-tests/start",
+        { body: { ...scopeParams(scope), counts, duration_min: DURATION } });
+      navigate(`/exam/${res.attempt_id}`);
+    } catch (err) { toastError(err); start.disabled = false; }
+  }
+
+  let customLoaded = false;
+  async function openCustom() {
+    if (!custom.open || customLoaded) return;
+    customLoaded = true;
+    const box = h("div");
+    custom.append(box);
+    mount(box, loading());
+    try { renderSelfTestPicker(box, { bankId: String(data.bank_id), dim: await getDimension(data.bank_id), navigate }); }
+    catch (err) { mount(box, errorBox(err)); customLoaded = false; }
+  }
+}

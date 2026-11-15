@@ -39,6 +39,8 @@ export async function render(view, { query, navigate }) {
       source: query.get("source"),
       tags: query.getAll("tags"),
       sourceFileIds: query.getAll("source_file_ids"),
+      subjectIds: query.getAll("subject_ids"),
+      electiveSubjectId: query.get("elective"),
     });
   } catch (err) {
     mount(view, errorBox(err), h("a", { href: "#/", class: "btn btn-outline" }, "返回选题"));
@@ -83,23 +85,51 @@ function createSession(view, { bankId, questions, navigate, saved }) {
       results: Object.fromEntries(questions.map((q, i) => [q.stable_id, results[i]])) });
   }
 
+  const kbdHint = h("div", { class: "kbd-hint", "aria-hidden": "true" },
+    h("span", null, h("kbd", null, "A"), "–", h("kbd", null, "D"), " 选择"),
+    h("span", null, h("kbd", null, "Enter"), " 提交 / 下一题"),
+    h("span", null, h("kbd", null, "←"), " ", h("kbd", null, "→"), " 切换"));
   mount(
     view,
-    h(
-      "section",
-      { class: "card" },
-      h(
-        "div",
-        { class: "row-between" },
-        h("h1", { class: "card-title" }, "练习"),
-        h("a", { href: "#/", class: "btn btn-ghost btn-sm" }, "结束练习")
-      ),
-      progressEl,
-      navEl,
-      cardBox,
-      h("div", { class: "actions" }, prevBtn, submitBtn, revealBtn, nextBtn)
-    )
+    h("div", { class: "page-head" },
+      h("h1", null, "练习"),
+      h("a", { href: "#/", class: "btn btn-ghost" }, "结束练习")),
+    h("div", { class: "practice-layout" },
+      h("div", { class: "practice-main" },
+        cardBox,
+        h("div", { class: "actions practice-actions" }, prevBtn, submitBtn, revealBtn, nextBtn)),
+      h("aside", { class: "card practice-side", "aria-label": "练习进度" },
+        progressEl, navEl, kbdHint))
   );
+  document.addEventListener("keydown", onKey);
+
+  // 键盘作答：字母/数字选项，Enter 提交或下一题，←/→ 切题。输入框、文本域内不拦截；
+  // 焦点在单选框上时把方向键留给浏览器原生的选项切换。选中后不移动焦点，方向键仍用于切题。
+  function onKey(e) {
+    if (disposed || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+    const t = e.target;
+    const typing = t instanceof HTMLTextAreaElement || t.isContentEditable
+      || (t instanceof HTMLInputElement && !["radio", "checkbox"].includes(t.type)) || t instanceof HTMLSelectElement;
+    if (typing) return;
+    const card = cardBox.querySelector(".question-card");
+    if (!card) return;
+    if (/^[a-hA-H1-8]$/.test(e.key)) {
+      const i = /\d/.test(e.key) ? Number(e.key) - 1 : e.key.toUpperCase().charCodeAt(0) - 65;
+      const input = card.querySelectorAll(".q-option input")[i];
+      if (!input || input.disabled) return;
+      e.preventDefault();
+      input.checked = input.type === "checkbox" ? !input.checked : true;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (e.key === "Enter") {
+      if (t instanceof HTMLButtonElement || t instanceof HTMLAnchorElement || t.tagName === "SUMMARY") return;
+      e.preventDefault();
+      if (results[index]) go(index + 1);
+      else if (!submitBtn.disabled) submit();
+    } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !(t instanceof HTMLInputElement && t.type === "radio")) {
+      e.preventDefault();
+      go(index + (e.key === "ArrowRight" ? 1 : -1));
+    }
+  }
 
   function stats() {
     const done = results.filter(Boolean);
@@ -223,25 +253,25 @@ function createSession(view, { bankId, questions, navigate, saved }) {
   function finish() {
     disposed = true;
     clearTimeout(autoNextTimer);
+    document.removeEventListener("keydown", onKey);
     clearPracticeDraft();
     const s = stats();
+    const again = saved ? null : location.hash.replace(/^#/, ""); // 续练没有原始筛选条件，不提供再来一组
     mount(
       view,
-      h(
-        "section",
-        { class: "card" },
+      h("section", { class: "card result-summary" },
         h("h1", { class: "card-title" }, "本次练习完成"),
-        h("p", null, `共 ${questions.length} 题，已答 ${s.done} 题，答对 ${s.right} / ${s.graded} 题。`),
-        h(
-          "div",
-          { class: "actions" },
-          h("button", { class: "btn btn-primary", onclick: () => navigate("/") }, "返回选题"),
-          h("button", { class: "btn btn-outline", onclick: () => navigate("/wrong") }, "查看错题本")
-        )
-      )
+        h("div", { class: "score-line" },
+          h("span", { class: "score" }, s.graded ? Math.round(s.right / s.graded * 100) : "—"),
+          h("span", { class: "hint" }, s.graded ? "% 正确率" : "本次没有可自动判分的题")),
+        h("p", null, `共 ${questions.length} 题，已答 ${s.done} 题，答对 ${s.right} / ${s.graded} 题。答错的题已加入错题本。`),
+        h("div", { class: "actions" },
+          again ? h("button", { class: "btn btn-primary", onclick: () => navigate(again) }, "再练一组") : null,
+          h("button", { class: again ? "btn btn-outline" : "btn btn-primary", onclick: () => navigate("/") }, "返回学习台"),
+          h("button", { class: "btn btn-ghost", onclick: () => navigate("/wrong") }, "查看错题本")))
     );
   }
 
   draw();
-  return () => { disposed = true; clearTimeout(autoNextTimer); };
+  return () => { disposed = true; clearTimeout(autoNextTimer); document.removeEventListener("keydown", onKey); };
 }

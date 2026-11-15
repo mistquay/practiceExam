@@ -1,86 +1,325 @@
-// 首页：题库练习、模拟考试与继续作答。
-import { renderSelfTestPicker } from "./self-test-picker.js";
-import { renderPracticePicker } from "./practice-picker.js";
-import { listBanks, getDimension } from "../api/banks.js";
+// 学习台：按「我的方向」展示大纲进度、继续练习、学习概况、快速练习与最近模拟考试。
+// 未设置方向（或 ?setup=1）时先引导选择方向。
+import { getCatalog, getOverview } from "../api/catalog.js";
+import { fetchPracticeFilters } from "../api/practice.js";
 import { listMyExams } from "../api/exam.js";
-import { getSelection, saveSelection } from "../state/selection.js";
-import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
+import { loadProfile, profileLabel } from "../state/profile.js";
 import { loadPracticeDraft, clearPracticeDraft } from "../state/practice-draft.js";
+import { getUser } from "../state/session.js";
+import { renderOnboard } from "../components/onboard.js";
+import { scopeParams, syllabusScope, practicePath } from "../components/scope.js";
+import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
+import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
 
-export async function render(view, { navigate }) {
-  const sel = getSelection();
-  const resumeBox = h("div");
-  const bankBox = h("div");
-  const stepsBox = h("div");
-  const practiceResume = h("div");
-  mount(view, practiceResume, resumeBox, bankBox, stepsBox);
-  const draft = loadPracticeDraft();
-  if (draft) mount(practiceResume, h("section", { class: "card row-between" },
-    h("h2", { class: "card-title" }, `上次练习 · 第 ${Math.max(0, draft.ids.indexOf(draft.currentId)) + 1} / ${draft.ids.length} 题`),
-    h("div", { class: "actions" }, h("button", { class: "btn btn-primary", onclick: () => navigate("/practice?resume=1") }, "继续练习"),
-      h("button", { class: "btn btn-ghost", onclick: () => { clearPracticeDraft(); mount(practiceResume); } }, "结束上次练习"))));
+export async function render(view, { navigate, query }) {
+  mount(view, loading());
+  let data;
+  try { data = await loadProfile(); }
+  catch (err) { mount(view, errorBox(err)); return; }
 
-  showResumeBanner(resumeBox, navigate);
-
-  let banks;
-  try {
-    banks = (await listBanks()).filter((b) => !b.status || b.status === "active");
-  } catch (err) {
-    mount(stepsBox, errorBox(err));
-    return;
-  }
-  if (!banks.length) {
-    mount(stepsBox, errorBox("当前没有已发布的题库版本，请联系管理员"));
+  if (!data.profile || query.get("setup") === "1") {
+    renderOnboard(view, { data, onDone: () => navigate("/"),
+      onCancel: data.profile ? () => navigate("/") : null });
     return;
   }
 
-  let bankId = banks.some((b) => String(b.id) === String(sel.bankId)) ? sel.bankId : String(banks[0].id);
-  if (banks.length > 1) {
-    const select = h(
-      "select",
-      { class: "input", onchange: () => loadBank(select.value) },
-      banks.map((b) => h("option", { value: String(b.id), selected: String(b.id) === bankId }, b.name || b.code))
-    );
-    mount(bankBox, h("label", { class: "field inline-field" }, h("span", null, "题库版本"), select));
-  } else {
-    mount(bankBox, h("p", { class: "hint" }, `题库版本：${banks[0].name || banks[0].code}`));
+  const scope = syllabusScope(data);
+  let catalog, overview;
+  try { [catalog, overview] = await Promise.all([getCatalog(data.bank_id), getOverview(data.bank_id)]); }
+  catch (err) { mount(view, errorBox(err)); return; }
+  if (!catalog.syllabus_subject_ids) {
+    // 题库重导后原专业已不存在：重新选择
+    renderOnboard(view, { data, onDone: () => navigate("/") });
+    return;
   }
 
-  async function loadBank(id) {
-    bankId = id;
-    saveSelection({ bankId: id });
-    mount(stepsBox, loading());
-    try {
-      const dim = await getDimension(id);
-      const practiceBox = h("div");
-      const examBox = h("div");
-      mount(stepsBox,
-        h("section", { class: "card" }, h("h1", { class: "card-title" }, "题库练习"), practiceBox),
-        h("details", { class: "card disclosure" }, h("summary", null, "模拟考试"), examBox));
-      renderPracticePicker(practiceBox, { bankId: id, dim, navigate });
-      renderSelfTestPicker(examBox, { bankId: id, dim, navigate });
-    } catch (err) {
-      mount(stepsBox, errorBox(err));
+  const person = data.profile.person_category;
+  const rows = outlineRows(catalog, person);
+  const totals = rows.reduce((a, r) => ({ n: a.n + r.n, done: a.done + r.practiced }), { n: 0, done: 0 });
+  const tip = h("div", { class: "tip", role: "tooltip" });
+  const outlineBody = h("tbody");
+  const quickCounts = {};
+
+  const banner = h("div");
+  showExamBanner(banner, navigate);
+
+  mount(view,
+    banner,
+    h("div", { class: "home" },
+      h("div", { class: "home-main" },
+        planCard(),
+        outlineCard()),
+      h("aside", { class: "home-side", "aria-label": "学习概况" },
+        kpiCard(),
+        quickCard(),
+        examCard())));
+  document.body.append(tip); // 悬浮提示按视口定位，挂到 body
+  fillQuickCounts();
+
+  /* ---------- 大纲进度 ---------- */
+  function planCard() {
+    const name = getUser()?.name || "";
+    const pct = totals.n ? Math.round(totals.done / totals.n * 100) : 0;
+    const draft = loadPracticeDraft();
+    const resume = draft && String(draft.bankId) === String(data.bank_id)
+      ? h("button", { type: "button", class: "resume", onclick: () => navigate("/practice?resume=1") },
+        h("span", null, h("small", null, "继续上次练习"),
+          h("b", null, `第 ${Math.max(0, draft.ids.indexOf(draft.currentId)) + 1} / ${draft.ids.length} 题`)),
+        h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })))
+      : h("button", { type: "button", class: "resume",
+        onclick: () => navigate(practicePath(scope, { source: "unpracticed", count: 20 })) },
+        h("span", null, h("small", null, "从大纲里没做过的题开始"), h("b", null, "开始练习 · 20 题")),
+        h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })));
+    return h("section", { class: "card plan", "aria-labelledby": "plan-title" },
+      h("h1", { id: "plan-title" }, `${greeting()}${name ? `，${name}` : ""}`),
+      h("p", { class: "plan-lead" }, "你的方向是 ", h("b", null, profileLabel(data)), "。大纲共 ",
+        h("b", { class: "num" }, rows.length), " 个科目、", h("b", { class: "num" }, totals.n), " 道题，已练 ",
+        h("b", { class: "num" }, totals.done), " 道，还有 ", h("b", { class: "num" }, totals.n - totals.done), " 道没做过。"),
+      h("div", { class: "strip-wrap" },
+        h("div", { class: "strip-top" },
+          h("div", { class: "big" }, pct, h("small", null, "% 已练")),
+          h("div", { class: "legend", "aria-hidden": "true" },
+            legend("var(--ok)", "已掌握"), legend("var(--primary)", "练习中"),
+            legend("var(--warn)", "正确率低于 70%"), legend("var(--todo)", "未练"))),
+        strip(),
+        scale()),
+      h("div", { class: "actions" }, resume,
+        draft ? h("button", { type: "button", class: "btn btn-ghost btn-sm",
+          onclick: () => { clearPracticeDraft(); navigate("/"); } }, "结束上次练习") : null,
+        h("button", { type: "button", class: "btn btn-outline", onclick: () => navigate("/mock") }, "按大纲模拟考试")));
+  }
+
+  function bigOnes() {
+    return rows.filter((r) => r.n / Math.max(1, totals.n) > 0.12);
+  }
+
+  function orderedRows() {
+    const big = new Set(bigOnes());
+    return [...rows].sort((a, b) => (big.has(b) - big.has(a)) || b.n - a.n);
+  }
+
+  function strip() {
+    return h("div", { class: "strip", role: "list", "aria-label": "大纲科目进度，每段宽度按题量" },
+      orderedRows().map((r) => {
+        const st = progressState(r);
+        const text = `${r.name}：已练 ${r.practiced} / ${r.n} 题${r.practiced ? `，正确率 ${r.accuracy}%` : ""}，${STATE_TEXT[st]}`;
+        const seg = h("button", { type: "button", role: "listitem", class: `s ${st}`, style: `flex:${r.n} 1 0`,
+          "aria-label": text, onclick: () => focusRow(r.id) },
+          h("i", { style: `width:${r.n ? r.practiced / r.n * 100 : 0}%` }));
+        const show = () => showTip(seg, r.name, text.slice(r.name.length + 1));
+        seg.addEventListener("mouseenter", show);
+        seg.addEventListener("focus", show);
+        seg.addEventListener("mouseleave", hideTip);
+        seg.addEventListener("blur", hideTip);
+        return seg;
+      }));
+  }
+
+  function scale() {
+    const big = bigOnes();
+    const rest = rows.filter((r) => !big.includes(r));
+    const restN = rest.reduce((a, r) => a + r.n, 0);
+    return h("div", { class: "strip-scale", "aria-hidden": "true" },
+      big.sort((a, b) => b.n - a.n).map((r) => h("span", { style: `flex:${r.n} 1 0` }, `${r.name.replace("-", " ")} · ${r.n} 题`)),
+      rest.length ? h("span", { style: `flex:${restN} 1 0` }, `其余 ${rest.length} 个科目 · ${restN} 题`) : null);
+  }
+
+  function showTip(el, title, body) {
+    mount(tip, h("b", null, title), body);
+    tip.classList.add("show");
+    const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    tip.style.left = `${Math.min(Math.max(8, r.left + r.width / 2 - t.width / 2), innerWidth - t.width - 8)}px`;
+    tip.style.top = `${Math.max(8, r.top - t.height - 10)}px`;
+  }
+
+  function hideTip() { tip.classList.remove("show"); }
+
+  function focusRow(id) {
+    const row = outlineBody.querySelector(`tr[data-id="${id}"]`);
+    if (!row) return;
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+    row.classList.remove("flash");
+    void row.offsetWidth;
+    row.classList.add("flash");
+  }
+
+  /* ---------- 我的大纲表 ---------- */
+  function outlineCard() {
+    let filter = "all";
+    const counts = { all: rows.length, todo: rows.filter((r) => r.practiced < r.n).length,
+      weak: rows.filter((r) => progressState(r) === "weak").length };
+    const seg = h("div", { class: "seg", role: "group", "aria-label": "筛选大纲科目" },
+      [["all", "全部"], ["todo", "未完成"], ["weak", "薄弱"]].map(([key, label]) =>
+        h("button", { type: "button", "aria-pressed": String(key === filter),
+          onclick: (e) => { filter = key; seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); draw(); } },
+          `${label} ${counts[key]}`)));
+    function draw() {
+      const list = rows.filter((r) => filter === "all" || (filter === "todo" ? r.practiced < r.n : progressState(r) === "weak"));
+      const groups = [["core", "必学科目"], ["elective", "专业自选"]];
+      const trs = [];
+      for (const [kind, label] of groups) {
+        const part = list.filter((r) => r.kind === kind);
+        if (!part.length) continue;
+        trs.push(h("tr", { class: "grp" }, h("td", { colspan: 6 }, `${label} · ${part.length}`)));
+        part.forEach((r) => trs.push(outlineRow(r)));
+      }
+      mount(outlineBody, trs.length ? trs
+        : h("tr", null, h("td", { colspan: 6 }, h("div", { class: "empty" }, h("b", null, "没有符合条件的科目"), "换个筛选看看。"))));
     }
+    draw();
+    return h("section", { class: "card", "aria-labelledby": "outline-title" },
+      h("div", { class: "row-between" }, h("h2", { class: "card-title", id: "outline-title" }, "我的大纲"), seg),
+      h("div", { class: "table-scroll" }, h("table", { class: "otable" },
+        h("thead", null, h("tr", null, h("th", null, "科目"), h("th", { class: "hide-s" }, "分类"),
+          h("th", { class: "r" }, "题数"), h("th", { class: "col-prog" }, "进度"),
+          h("th", { class: "r hide-s" }, "正确率"), h("th", { class: "r" }, h("span", { class: "sr-only" }, "操作")))),
+        outlineBody)));
   }
-  loadBank(bankId);
+
+  function outlineRow(r) {
+    const st = progressState(r);
+    const pct = r.n ? r.practiced / r.n * 100 : 0;
+    const finished = r.practiced >= r.n;
+    const go = () => navigate(practicePath({ bankId: data.bank_id, subjectIds: [r.id], person },
+      finished ? { source: "all", order: "random", count: 20 } : { source: "unpracticed", count: 20 }));
+    return h("tr", { "data-id": r.id },
+      h("td", null, h("span", { class: "nm" }, r.name), " ",
+        st === "weak" ? h("span", { class: "tag weak" }, "需加强") : st === "done" ? h("span", { class: "tag done" }, "已掌握") : null),
+      h("td", { class: "hide-s" }, h("span", { class: "tag" }, r.category)),
+      h("td", { class: "r num" }, r.n),
+      h("td", null, h("div", { class: "prog" }, h("div", { class: `bar ${st}` }, h("i", { style: `width:${pct}%` })),
+        h("span", { class: "num" }, `${r.practiced}/${r.n}`))),
+      h("td", { class: "r num hide-s" }, r.practiced ? `${r.accuracy}%` : "—"),
+      h("td", { class: "r" }, h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: go },
+        r.practiced === 0 ? "开始" : finished ? "复习" : "继续")));
+  }
+
+  /* ---------- 右侧：概况、快速练习、模拟考试 ---------- */
+  function kpiCard() {
+    const max = Math.max(1, ...overview.last7.map((d) => d.count));
+    const days = overview.last7.map((d) => d.count).join("、");
+    const spark = svg("svg", { class: "chart", viewBox: "0 0 120 28", width: "100%", height: "28", role: "img",
+      "aria-label": `近 7 天答题数：${days}` },
+    overview.last7.map((d, i) => {
+      const hgt = d.count ? Math.max(3, d.count / max * 26) : 2;
+      return svg("rect", { x: i * 17.5, y: 28 - hgt, width: 12, height: hgt, rx: 2,
+        fill: i === 6 ? "var(--primary)" : "var(--border)" });
+    }));
+    return h("section", { class: "card kpis", "aria-label": "学习概况" },
+      kpi("今日已答", overview.today, "题", spark),
+      kpi("正确率", overview.accuracy ?? "—", overview.accuracy == null ? "" : "%",
+        h("span", { class: "d" }, "按每题最近一次作答")),
+      kpi("错题本", overview.wrong_book, "题", h("a", { class: "d", href: "#/wrong" }, "去复习")),
+      kpi("连续学习", overview.streak, "天", h("span", { class: "d" }, overview.today ? "今天已打卡" : "今天还没练")));
+  }
+
+  function quickCard() {
+    const items = [
+      ["wrong", "错题复习", "大纲内答错过的题", "ic-warn", "redo", { source: "wrong", order: "random", count: 20 }],
+      ["protected", "保命题专项", "大纲内标为保命题的题", "ic-ok", "shield", { tags: ["protected"], order: "random", count: 20 }],
+      ["unpracticed", "只练新题", "大纲内还没做过的", "ic-primary", "plus", { source: "unpracticed", count: 20 }],
+      ["random", "随机 20 题", "从整个大纲随机抽", "ic-plain", "shuffle", { order: "random", count: 20 }],
+    ];
+    return h("section", { class: "card", "aria-labelledby": "quick-title" },
+      h("h2", { class: "card-title", id: "quick-title" }, "快速练习"),
+      h("div", { class: "quick" }, items.map(([key, title, sub, ic, glyph, opts]) => {
+        const cnt = h("span", { class: "cnt" }, key === "random" ? "20" : "…");
+        quickCounts[key] = { el: cnt, opts };
+        const btn = h("button", { type: "button", onclick: () => navigate(practicePath(scope, opts)) },
+          h("span", { class: `ic ${ic}`, "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": glyph })),
+          h("span", null, h("b", null, title), h("small", null, sub)), cnt);
+        quickCounts[key].btn = btn;
+        return btn;
+      })));
+  }
+
+  async function fillQuickCounts() {
+    await Promise.all(["wrong", "protected", "unpracticed"].map(async (key) => {
+      const { el, btn, opts } = quickCounts[key];
+      try {
+        const res = await fetchPracticeFilters({ ...scopeParams(scope), source: opts.source || "all", tags: opts.tags || [] });
+        el.textContent = res.total;
+        btn.disabled = res.total === 0;
+      } catch { el.textContent = "—"; }
+    }));
+  }
+
+  function examCard() {
+    const exams = overview.recent_exams.filter((e) => e.score != null);
+    const body = exams.length ? examChart(exams)
+      : h("p", { class: "hint" }, "还没有完成过模拟考试。按大纲开考一次，看看自己的水平。");
+    return h("section", { class: "card", "aria-labelledby": "exam-title" },
+      h("div", { class: "row-between" }, h("h2", { class: "card-title", id: "exam-title" }, "最近模拟考试"),
+        h("span", { class: "tag" }, "及格线 60")),
+      body,
+      h("div", { class: "actions" }, h("button", { type: "button", class: "btn btn-outline btn-sm", onclick: () => navigate("/mock") }, "去模拟考试"),
+        h("a", { class: "btn btn-ghost btn-sm", href: "#/history" }, "全部考试记录")));
+  }
+
+  return () => tip.remove();
+
+  function examChart(exams) {
+    const top = 18, bot = 126, left = 30, w = 270 / Math.max(exams.length, 4);
+    const y = (v) => bot - v / 100 * (bot - top);
+    const label = exams.map((e) => `${fmtDateTime(e.submitted_at).slice(5, 10)} ${Math.round(e.score)} 分`).join("，");
+    return svg("svg", { class: "chart", viewBox: "0 0 300 150", width: "100%", role: "img", "aria-label": `最近模拟考试成绩：${label}` },
+      [0, 60, 100].flatMap((t) => [
+        svg("text", { x: 22, y: y(t) + 4, "text-anchor": "end" }, String(t)),
+        svg("line", { x1: left, x2: 300, y1: y(t), y2: y(t), stroke: t === 60 ? "var(--warn)" : "var(--border-soft)",
+          "stroke-dasharray": t === 60 ? "4 4" : null }),
+      ]),
+      exams.flatMap((e, i) => {
+        const cx = left + w * i + w / 2, v = Math.max(0, Math.min(100, Number(e.score)));
+        const last = i === exams.length - 1;
+        return [
+          svg("rect", { x: cx - 13, y: y(v), width: 26, height: Math.max(1, bot - y(v)), rx: 6,
+            fill: last ? "var(--primary)" : "var(--todo)" }),
+          svg("text", { class: "val", x: cx, y: y(v) - 6, "text-anchor": "middle" }, String(Math.round(v))),
+          svg("text", { x: cx, y: 144, "text-anchor": "middle" }, fmtDateTime(e.submitted_at).slice(5, 10)),
+        ];
+      }));
+  }
 }
 
-async function showResumeBanner(box, navigate) {
+/* ---------- 工具 ---------- */
+
+function outlineRows(catalog, person) {
+  const ids = new Set(catalog.syllabus_subject_ids);
+  return catalog.subjects.filter((s) => ids.has(s.id)).map((s) => {
+    const v = s.persons.find((p) => p.person_category === person) || { count: s.total, kind: "core", ...s };
+    return { id: s.id, name: s.name, category: s.category, kind: v.kind || "core", ...subjectProgress(v.count, v) };
+  });
+}
+
+function greeting() {
+  const hr = new Date().getHours();
+  return hr < 6 ? "夜深了" : hr < 12 ? "上午好" : hr < 14 ? "中午好" : hr < 18 ? "下午好" : "晚上好";
+}
+
+function legend(color, text) {
+  return h("span", null, h("i", { style: `background:${color}` }), text);
+}
+
+function kpi(label, value, unit, extra) {
+  return h("div", { class: "kpi" }, h("span", { class: "k" }, label),
+    h("span", { class: "v" }, String(value), unit ? h("small", null, unit) : null), extra);
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, ...children) {
+  const el = document.createElementNS(SVG_NS, tag);
+  Object.entries(attrs || {}).forEach(([k, v]) => { if (v != null) el.setAttribute(k, String(v)); });
+  children.flat(Infinity).forEach((c) => { if (c != null) el.append(c instanceof Node ? c : String(c)); });
+  return el;
+}
+
+async function showExamBanner(box, navigate) {
   try {
     const ongoing = (await listMyExams()).filter((e) => e.status === "in_progress");
-    if (!ongoing.length) return;
-    mount(
-      box,
-      ongoing.map((e) =>
-        h(
-          "div",
-          { class: "alert alert-warning row-between" },
-          h("span", null, `你有未交卷的考试「${e.name || e.template_name || e.id}」，截止 ${fmtDateTime(e.deadline_at)}`),
-          h("button", { class: "btn btn-primary btn-sm", onclick: () => navigate(`/exam/${e.id}`) }, "继续作答")
-        )
-      )
-    );
+    mount(box, ongoing.map((e) => h("div", { class: "alert alert-warning row-between" },
+      h("span", null, `你有未交卷的考试「${e.name || e.template_name || e.id}」，截止 ${fmtDateTime(e.deadline_at)}`),
+      h("button", { class: "btn btn-primary btn-sm", onclick: () => navigate(`/exam/${e.id}`) }, "继续作答"))));
   } catch {
     // 横幅是辅助信息，失败不打扰主流程
   }

@@ -64,7 +64,10 @@ function runPaper(view, attemptId, attempt) {
       submitBtn
     ),
     statusEl,
-    h("section", { class: "card" }, navEl, paperEl)
+    h("div", { class: "paper-layout" },
+      paperEl,
+      h("aside", { class: "card practice-side", "aria-label": "答题卡" },
+        h("h2", { class: "card-title" }, "答题卡"), navEl))
   );
   mount(paperEl, cards);
 

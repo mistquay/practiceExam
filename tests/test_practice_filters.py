@@ -153,10 +153,11 @@ def test_user_visible_copy_and_practice_entry_are_independent():
         for path in directory.rglob("*"):
             if path.suffix in (".js", ".html", ".py"):
                 assert "工号" not in path.read_text(encoding="utf-8"), str(path)
-    home = (ROOT / "static/views/home.js").read_text(encoding="utf-8")
+    # 改版后自由选题收进题库页「高级筛选」
+    bank = (ROOT / "static/views/bank.js").read_text(encoding="utf-8")
     picker = (ROOT / "static/views/practice-picker.js").read_text(encoding="utf-8")
     practice = (ROOT / "static/views/practice.js").read_text(encoding="utf-8")
-    assert "renderPracticePicker(practiceBox" in home
+    assert "renderPracticePicker(box" in bank
     assert "auth.person_category" not in picker and "specialtyCode" not in picker
     assert 'query.get("specialty"))' not in practice
     assert 'role: "status"' in picker and '"aria-live": "polite"' in picker

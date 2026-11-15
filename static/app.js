@@ -5,6 +5,7 @@ import { loadSession, clearSession, getUser } from "./state/session.js";
 import { canAccess } from "./route-access.js";
 import { resetSelection } from "./state/selection.js";
 import { clearAllDrafts } from "./state/exam-draft.js";
+import { loadProfile, clearProfile, onProfileChange, profileLabel } from "./state/profile.js";
 import { h, mount, errorBox, loading } from "./components/dom.js";
 import { toastError } from "./components/toast.js";
 
@@ -12,6 +13,8 @@ const routes = [
   { pattern: "/login", load: () => import("./views/login.js"), public: true },
   { pattern: "/register", load: () => import("./views/register.js"), public: true },
   { pattern: "/", load: () => import("./views/home.js") },
+  { pattern: "/bank", load: () => import("./views/bank.js") },
+  { pattern: "/mock", load: () => import("./views/mock.js") },
   { pattern: "/practice", load: () => import("./views/practice.js") },
   { pattern: "/exam/:id", load: () => import("./views/exam.js") },
   { pattern: "/wrong", load: () => import("./views/wrong-book.js") },
@@ -67,6 +70,7 @@ async function ensureSession() {
     if (previousUser && (previousUser.id !== user.id || previousUser.role !== user.role)) {
       resetSelection();
       clearAllDrafts();
+      clearProfile();
     }
     sessionReady = true;
   } catch (err) {
@@ -84,27 +88,73 @@ function renderChrome() {
     return;
   }
   const { path } = parseHash();
-  const links = [
-    ["/", "选题"],
-    ["/wrong", "错题本"],
-    ["/records", "练习记录"],
-    ["/history", "考试记录"],
-  ];
-  links.push(["/admin", "管理"]);
   mount(
     navEl,
-    links.filter(([href]) => canAccess(match(href)?.route, user)).map(([href, text]) =>
-      {
-        const active = href === "/" ? path === "/" : path.startsWith(href);
-        return h("a", { href: `#${href}`, class: active ? "active" : null, "aria-current": active ? "page" : null }, text);
-      }
-    )
+    NAV_LINKS.filter(([href]) => canAccess(match(href)?.route, user)).map(([href, text, icon]) => {
+      const active = href === "/" ? path === "/" : path.startsWith(href);
+      return h("a", { href: `#${href}`, "data-icon": icon, class: active ? "active" : null,
+        "aria-current": active ? "page" : null }, text);
+    })
   );
+  const name = user.name || user.employee_no || "";
   mount(
     userEl,
-    h("span", null, `${user.name || ""}（${user.employee_no || ""}）`),
-    h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: logout }, "退出")
+    dirChip,
+    h("span", { class: "user-name", title: `${name}（${user.employee_no || ""}）` },
+      h("span", { class: "avatar", "aria-hidden": "true" }, name.slice(0, 1)), h("span", null, name)),
+    navToggle(),
+    h("button", { type: "button", class: "icon-btn", title: "退出登录", "aria-label": "退出登录", onclick: logout },
+      h("span", { class: "icon", "data-icon": "logout" }))
   );
+}
+
+// 顶栏「我的方向」胶囊：方向加载或变化时更新；点击进入切换方向
+const dirLabel = h("span", { class: "t" });
+const dirChip = h("button", { type: "button", class: "chip-dir", hidden: true, title: "切换学习方向",
+  onclick: () => navigate("/?setup=1") },
+h("span", { class: "dot", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "star" })), dirLabel);
+onProfileChange((data) => {
+  dirLabel.textContent = profileLabel(data);
+  dirChip.hidden = !data?.profile;
+  dirChip.setAttribute("aria-label", `学习方向：${profileLabel(data)}，点击切换`);
+});
+
+const NAV_LINKS = [
+  ["/", "学习台", "home"],
+  ["/bank", "题库", "bank"],
+  ["/mock", "模拟考试", "exam"],
+  ["/wrong", "错题本", "wrong"],
+  ["/records", "练习记录", "records"],
+  ["/history", "考试记录", "history"],
+  ["/admin", "管理", "admin"],
+];
+
+// 导航位置（顶部胶囊 / 左侧竖栏）只影响宽屏，记在本机；index.html 在首帧前已恢复
+const NAV_KEY = "practice-exam:nav-position";
+function navToggle() {
+  const side = () => document.documentElement.dataset.nav === "side";
+  const label = () => (side() ? "导航放到顶部" : "导航放到左侧");
+  const icon = h("span", { class: "icon" });
+  const btn = h("button", { type: "button", class: "icon-btn nav-toggle", onclick: toggle }, icon);
+  function sync() {
+    icon.dataset.icon = side() ? "layout-top" : "layout-side";
+    btn.title = label();
+    btn.setAttribute("aria-label", label());
+  }
+  function toggle() {
+    const next = side() ? "top" : "side";
+    try { localStorage.setItem(NAV_KEY, next); } catch { /* 无存储时仅本次生效 */ }
+    const apply = () => {
+      if (next === "side") document.documentElement.dataset.nav = "side";
+      else delete document.documentElement.dataset.nav;
+      sync();
+    };
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (document.startViewTransition && !reduce) document.startViewTransition(apply);
+    else apply();
+  }
+  sync();
+  return btn;
 }
 
 async function logout() {
@@ -126,6 +176,7 @@ function resetLocalState() {
   mount(userEl);
   resetSelection();
   clearAllDrafts();
+  clearProfile();
   sessionReady = false;
 }
 
@@ -150,6 +201,7 @@ async function render() {
     clearSession();
     resetSelection();
     clearAllDrafts();
+    clearProfile();
     sessionReady = false;
   } else {
     const ready = await ensureSession();
@@ -162,6 +214,7 @@ async function render() {
     }
   }
   renderChrome();
+  if (!route.public) loadProfile().catch(() => { /* 方向是辅助信息，失败不影响页面 */ });
 
   if (!canAccess(route, getUser())) {
     mount(root, errorBox("无权限：仅管理员可访问"), h("a", { href: "#/", class: "btn btn-primary" }, "返回首页"));
