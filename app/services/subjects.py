@@ -20,6 +20,7 @@ import yaml
 
 from app.config import SUBJECT_CATALOG_YAML
 from app.models import PERSON_CATEGORIES, QTYPES
+from app.services import cache
 from app.services.db import write_tx
 from app.services.errors import ApiError, bad_request
 from app.services.util import now_iso
@@ -83,7 +84,99 @@ def sync_subjects(conn: sqlite3.Connection, bank: int) -> int:
             "VALUES (?, ?, ?, ?) ON CONFLICT(source_file_id) DO UPDATE SET subject_id = excluded.subject_id, "
             "person_category = excluded.person_category, syllabus_kind = excluded.syllabus_kind",
             (f["id"], sid, person, kind))
+    cache.invalidate(bank)
     return len(files)
+
+
+def _static_bank(conn: sqlite3.Connection, bank: int) -> dict:
+    """缓存与用户无关的题库科目结构、源文件→题目映射及人员自选专业列表。"""
+    fp = cache.bank_fingerprint(conn, bank)
+
+    def _load() -> dict:
+        subj_qids: dict[int, set[str]] = defaultdict(set)
+        file_qids: dict[int, set[str]] = defaultdict(set)
+        qtype_of: dict[str, str] = {}
+        protected_qids: set[str] = set()
+        outline_of: dict[str, str] = {}
+        for r in conn.execute(
+            "SELECT ss.subject_id, qs.source_file_id, qv.stable_id, qv.qtype, qv.is_protected, qv.outline_l1 "
+            "FROM subject_sources ss "
+            "JOIN subjects s ON s.id = ss.subject_id "
+            "JOIN question_sources qs ON qs.source_file_id = ss.source_file_id AND qs.bank_version_id = s.bank_version_id "
+            "JOIN question_versions qv ON qv.bank_version_id = qs.bank_version_id "
+            "AND qv.stable_id = qs.stable_id AND qv.retired = 0 "
+            "WHERE s.bank_version_id = ?",
+            (bank,),
+        ):
+            sid = r["stable_id"]
+            subj_qids[r["subject_id"]].add(sid)
+            file_qids[r["source_file_id"]].add(sid)
+            if sid not in qtype_of:
+                qtype_of[sid] = r["qtype"]
+                if r["is_protected"]:
+                    protected_qids.add(sid)
+                if r["outline_l1"]:
+                    outline_of[sid] = r["outline_l1"]
+
+        file_meta: dict[int, tuple[int, str | None]] = {}
+        for r in conn.execute(
+            "SELECT ss.source_file_id, ss.subject_id, ss.syllabus_kind "
+            "FROM subject_sources ss JOIN subjects s ON s.id = ss.subject_id "
+            "WHERE s.bank_version_id = ?",
+            (bank,),
+        ):
+            file_meta[r["source_file_id"]] = (r["subject_id"], r["syllabus_kind"])
+
+        subjects_list = []
+        for r in conn.execute("SELECT * FROM subjects WHERE bank_version_id = ?", (bank,)):
+            qs = subj_qids.get(r["id"])
+            if not qs:
+                continue
+            code, title = split_name(r["name"])
+            qset = frozenset(qs)
+            outlines = Counter(outline_of[q] for q in qset if q in outline_of)
+            type_counts = Counter(qtype_of[q] for q in qset)
+            subjects_list.append({
+                "id": r["id"],
+                "code": code,
+                "name": title,
+                "category": r["category"],
+                "domain": r["domain"],
+                "total": len(qset),
+                "types": {t: type_counts.get(t, 0) for t in QTYPES},
+                "protected": len(qset & protected_qids),
+                "outlines": outlines.most_common() if len(outlines) > 1 else [],
+                "qids": qset,
+            })
+        subjects_list.sort(key=lambda s: (_code_key(s["code"]), s["name"]))
+
+        person_specs: dict[str, list[dict]] = {p: [] for p in PERSON_CATEGORIES}
+        for r in conn.execute(
+            "SELECT DISTINCT ss.person_category, sp.code, sp.name, sp.outline_l1 AS domain, sp.is_general, sp.sort_order "
+            "FROM subject_sources ss JOIN source_files sf ON sf.id = ss.source_file_id "
+            "JOIN specialties sp ON sp.code = sf.specialty_code "
+            "WHERE sf.bank_version_id = ? AND ss.syllabus_kind = 'elective' AND ss.person_category IS NOT NULL "
+            "ORDER BY sp.sort_order",
+            (bank,),
+        ):
+            person_specs.setdefault(r["person_category"], []).append({
+                "code": r["code"],
+                "name": r["name"],
+                "domain": r["domain"],
+                "is_general": r["is_general"],
+                "sort_order": r["sort_order"],
+            })
+
+        return {
+            "subjects": subjects_list,
+            "file_qids": {fid: frozenset(s) for fid, s in file_qids.items()},
+            "file_meta": file_meta,
+            "qtype_of": qtype_of,
+            "protected_qids": frozenset(protected_qids),
+            "person_specs": person_specs,
+        }
+
+    return cache.get_or_load("subjects_static", bank, fp, _load)
 
 
 # ───────────────────────── 考试范围 ─────────────────────────
@@ -96,12 +189,7 @@ def _check_person(person: str | None) -> str:
 
 def _person_specialties(conn: sqlite3.Connection, bank: int, person: str) -> list[dict]:
     """该人员目录「专业自选」里出现的专业（含各领域通用部分）。"""
-    return [dict(r) for r in conn.execute(
-        "SELECT DISTINCT sp.code, sp.name, sp.outline_l1 AS domain, sp.is_general, sp.sort_order "
-        "FROM subject_sources ss JOIN source_files sf ON sf.id = ss.source_file_id "
-        "JOIN specialties sp ON sp.code = sf.specialty_code "
-        "WHERE sf.bank_version_id = ? AND ss.person_category = ? AND ss.syllabus_kind = 'elective' "
-        "ORDER BY sp.sort_order", (bank, person))]
+    return list(_static_bank(conn, bank)["person_specs"].get(person, ()))
 
 
 def elective_options(conn: sqlite3.Connection, bank: int, person: str) -> list[dict]:
@@ -156,17 +244,39 @@ def subject_files(conn: sqlite3.Connection, bank: int, subject_ids: list[int]) -
     return sorted({r["source_file_id"] for r in rows})
 
 
+def _scope_summary_from_files(static: dict, files: list[int]) -> tuple[dict, set[str], set[int], dict[int, str | None]]:
+    file_qids = static["file_qids"]
+    file_meta = static["file_meta"]
+    qtype_of = static["qtype_of"]
+    scope_qids: set[str] = set()
+    scope_subject_ids: set[int] = set()
+    kinds: dict[int, str | None] = {}
+    for fid in files:
+        qs = file_qids.get(fid)
+        if qs:
+            scope_qids.update(qs)
+        meta = file_meta.get(fid)
+        if meta:
+            sid, kind = meta
+            scope_subject_ids.add(sid)
+            # core 优先于 elective（与原 ORDER BY syllabus_kind DESC 行为一致：elective 在前，core 覆盖在后）
+            if sid not in kinds or kind == "core":
+                kinds[sid] = kind
+    type_counts = Counter(qtype_of[q] for q in scope_qids if q in qtype_of)
+    summary = {
+        "file_count": len(scope_subject_ids),
+        "question_count": len(scope_qids),
+        "types": {t: type_counts.get(t, 0) for t in QTYPES},
+    }
+    return summary, scope_qids, scope_subject_ids, kinds
+
+
 def scope_summary(conn: sqlite3.Connection, bank: int, person: str | None, specialty_code: str | None) -> dict:
-    """范围摘要：题库文件数、去重题数与题型构成。"""
+    """范围摘要：题库文件数、去重题数与题型构成（命中静态缓存，无需重扫全库）。"""
     files = exam_scope(conn, bank, person, specialty_code)
-    types = {t: 0 for t in QTYPES}
-    for r in conn.execute(
-            "SELECT qv.qtype, COUNT(*) AS n FROM question_versions qv WHERE qv.bank_version_id = ? AND qv.retired = 0 "
-            "AND EXISTS (SELECT 1 FROM question_sources qs WHERE qs.bank_version_id = qv.bank_version_id "
-            "AND qs.stable_id = qv.stable_id AND qs.source_file_id IN (SELECT value FROM json_each(?))) "
-            "GROUP BY qv.qtype", (bank, json.dumps(files))):
-        types[r["qtype"]] = r["n"]
-    return {"file_count": len(subject_ids_of(conn, files)), "question_count": sum(types.values()), "types": types}
+    static = _static_bank(conn, bank)
+    summary, _, _, _ = _scope_summary_from_files(static, files)
+    return summary
 
 
 # ───────────────────────── 目录 ─────────────────────────
@@ -178,54 +288,66 @@ def _code_key(code: str | None) -> tuple:
 
 
 def catalog(conn: sqlite3.Connection, user, bank: int) -> dict:
-    """题库文件目录：题量、题型构成、保命题数、多制度合集的一级纲要构成、是否在我的考试范围，
-    以及本人练习进度（按每题最近一次作答）。"""
-    ids: dict[int, set] = defaultdict(set)
-    meta: dict[str, tuple] = {}
-    for r in conn.execute(
-            "SELECT DISTINCT ss.subject_id, qv.stable_id, qv.qtype, qv.is_protected, qv.outline_l1 "
-            "FROM subject_sources ss JOIN subjects s ON s.id = ss.subject_id "
-            "JOIN question_sources qs ON qs.source_file_id = ss.source_file_id "
-            "JOIN question_versions qv ON qv.bank_version_id = qs.bank_version_id "
-            "AND qv.stable_id = qs.stable_id AND qv.retired = 0 WHERE s.bank_version_id = ?", (bank,)):
-        ids[r["subject_id"]].add(r["stable_id"])
-        meta[r["stable_id"]] = (r["qtype"], r["is_protected"], r["outline_l1"])
-    latest = {r["stable_id"]: r["is_correct"] for r in conn.execute(
-        "SELECT stable_id, is_correct FROM practice_records WHERE user_id = ? AND bank_version_id = ? ORDER BY id",
-        (user["id"], bank))}
+    """题库文件目录：静态结构走进程内缓存，仅按索引查询本人最新作答与错题集，并一并返回范围内快速练习计数。"""
+    static = _static_bank(conn, bank)
+    # SQLite 针对单列聚合 MAX(id) 保证同行 is_correct 取自最大 id 记录。
+    latest = {
+        r["stable_id"]: r["is_correct"]
+        for r in conn.execute(
+            "SELECT stable_id, is_correct, MAX(id) FROM practice_records "
+            "WHERE user_id = ? AND bank_version_id = ? GROUP BY stable_id",
+            (user["id"], bank),
+        )
+    }
+    latest_keys = latest.keys()
     profile = get_profile(conn, user, bank)
-    files, scope_ids, kinds, summary = None, set(), {}, None
+    files, scope_ids, kinds, summary, quick_counts = None, set(), {}, None, None
     if profile:
         try:
             files = exam_scope(conn, bank, profile["person_category"], profile["specialty_code"])
         except ApiError:  # 方向已失效（如题库重导后专业变化）时不阻断目录，前端引导重新选择
             files = None
     if files is not None:
-        scope_ids = set(subject_ids_of(conn, files))
-        summary = scope_summary(conn, bank, profile["person_category"], profile["specialty_code"])
-        kinds = {r["subject_id"]: r["syllabus_kind"] for r in conn.execute(
-            "SELECT subject_id, syllabus_kind FROM subject_sources WHERE source_file_id IN "
-            "(SELECT value FROM json_each(?)) ORDER BY syllabus_kind DESC", (json.dumps(files),))}
+        summary, scope_qids, scope_ids, kinds = _scope_summary_from_files(static, files)
+        wrong_qids = {
+            r[0]
+            for r in conn.execute(
+                "SELECT stable_id FROM wrong_book WHERE user_id = ?",
+                (user["id"],),
+            )
+        }
+        quick_counts = {
+            "wrong": len(scope_qids & wrong_qids),
+            "protected": len(scope_qids & static["protected_qids"]),
+            "unpracticed": len(scope_qids - latest_keys),
+        }
+
     out = []
-    for r in conn.execute("SELECT * FROM subjects WHERE bank_version_id = ?", (bank,)):
-        qs = ids.get(r["id"])
-        if not qs:
-            continue
-        code, title = split_name(r["name"])
-        done = qs & latest.keys()
-        outlines = Counter(meta[q][2] for q in qs if meta[q][2])
+    for s in static["subjects"]:
+        qs = s["qids"]
+        done = qs & latest_keys
         out.append({
-            "id": r["id"], "code": code, "name": title, "category": r["category"], "domain": r["domain"],
-            "total": len(qs),
-            "types": {t: sum(1 for q in qs if meta[q][0] == t) for t in QTYPES},
-            "protected": sum(1 for q in qs if meta[q][1]),
-            "outlines": outlines.most_common() if len(outlines) > 1 else [],
-            "in_scope": r["id"] in scope_ids,
-            "kind": kinds.get(r["id"]),
-            "practiced": len(done), "correct": sum(1 for q in done if latest[q] == 1),
+            "id": s["id"],
+            "code": s["code"],
+            "name": s["name"],
+            "category": s["category"],
+            "domain": s["domain"],
+            "total": s["total"],
+            "types": s["types"],
+            "protected": s["protected"],
+            "outlines": s["outlines"],
+            "in_scope": s["id"] in scope_ids,
+            "kind": kinds.get(s["id"]),
+            "practiced": len(done),
+            "correct": sum(1 for q in done if latest[q] == 1),
         })
-    out.sort(key=lambda s: (_code_key(s["code"]), s["name"]))
-    return {"bank_id": bank, "subjects": out, "profile": profile, "scope": summary}
+    return {
+        "bank_id": bank,
+        "subjects": out,
+        "profile": profile,
+        "scope": summary,
+        "quick_counts": quick_counts,
+    }
 
 
 # ───────────────────────── 我的方向 ─────────────────────────

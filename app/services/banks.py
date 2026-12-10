@@ -6,6 +6,7 @@ from typing import Any
 
 from app.models import PERSON_CATEGORIES, QTYPES
 from app.rules.templates import expand_templates
+from app.services import cache
 
 PAPER_TYPES = [
     {"code": "practice", "name": "练习", "desc": "逐题即时反馈，可看解析"},
@@ -38,50 +39,57 @@ def dimension(conn: sqlite3.Connection, bank_id: Any) -> dict[str, Any]:
         from app.services.errors import not_found
         raise not_found("题库版本不存在")
 
-    counts = {r["qtype"]: r["n"] for r in conn.execute(
-        "SELECT qtype, COUNT(*) AS n FROM question_versions "
-        "WHERE bank_version_id = ? AND retired = 0 GROUP BY qtype", (bid,)
-    ).fetchall()}
-    specialties = [
-        {
-            "code": s["code"], "name": s["name"], "enabled": bool(s["enabled"]),
-            "is_general": bool(s["is_general"]), "outline_l1": s["outline_l1"],
-            "outline_l2": s["outline_l2"],
-        }
-        for s in conn.execute("SELECT * FROM specialties ORDER BY sort_order, code").fetchall()
-    ]
-    person_counts = {r["tag_value"]: r["n"] for r in conn.execute(
-        "SELECT tag_value, COUNT(*) AS n FROM question_tags "
-        "WHERE bank_version_id = ? AND tag_type = 'person_scope' GROUP BY tag_value", (bid,)
-    ).fetchall()}
     templates = [
         {"id": t["id"], "code": t["code"], "person_category": t["person_category"],
          "paper_type": t["paper_type"], "status": t["status"]}
         for t in conn.execute(
-            "SELECT * FROM paper_templates WHERE bank_version_id = ? AND substr(code,1,14) != '__system_free_' ORDER BY id", (bid,)
+            "SELECT id, code, person_category, paper_type, status FROM paper_templates "
+            "WHERE bank_version_id = ? AND substr(code,1,14) != '__system_free_' ORDER BY id", (bid,)
         ).fetchall()
     ]
-    cfg = next((t for t in expand_templates(bank["code"])), {})
-    return {
-        "bank_id": bid,
-        "code": bank["code"],
-        "name": bank["name"],
-        "status": bank["status"],
-        "person_categories": [
-            {"code": p, "name": p, "question_count": person_counts.get(p, 0)}
-            for p in PERSON_CATEGORIES
-        ],
-        "specialties": specialties,
-        "qtypes": [{"code": q, "name": q, "question_count": counts.get(q, 0)} for q in QTYPES],
-        "protected": [
-            {"code": "protected", "name": "保命题"},
-            {"code": "required", "name": "标黄必考"},
-        ],
-        "paper_types": PAPER_TYPES,
-        "templates": templates,
-        "required_count": len(cfg.get("required_question_ids", [])),
-        "exclude_count": len(cfg.get("exclude_question_ids", [])),
-        "exclude_rule": cfg.get("exclude_rule") or {},
-        "short_answer_policy": cfg.get("short_answer_policy", "excluded"),
-        "question_count": sum(counts.values()),
-    }
+
+    fp = (*cache.bank_fingerprint(conn, bid), bank["status"], bank["name"])
+
+    def _load_static() -> dict[str, Any]:
+        counts = {r["qtype"]: r["n"] for r in conn.execute(
+            "SELECT qtype, COUNT(*) AS n FROM question_versions "
+            "WHERE bank_version_id = ? AND retired = 0 GROUP BY qtype", (bid,)
+        ).fetchall()}
+        specialties = [
+            {
+                "code": s["code"], "name": s["name"], "enabled": bool(s["enabled"]),
+                "is_general": bool(s["is_general"]), "outline_l1": s["outline_l1"],
+                "outline_l2": s["outline_l2"],
+            }
+            for s in conn.execute("SELECT * FROM specialties ORDER BY sort_order, code").fetchall()
+        ]
+        person_counts = {r["tag_value"]: r["n"] for r in conn.execute(
+            "SELECT tag_value, COUNT(*) AS n FROM question_tags "
+            "WHERE bank_version_id = ? AND tag_type = 'person_scope' GROUP BY tag_value", (bid,)
+        ).fetchall()}
+        cfg = next((t for t in expand_templates(bank["code"])), {})
+        return {
+            "bank_id": bid,
+            "code": bank["code"],
+            "name": bank["name"],
+            "status": bank["status"],
+            "person_categories": [
+                {"code": p, "name": p, "question_count": person_counts.get(p, 0)}
+                for p in PERSON_CATEGORIES
+            ],
+            "specialties": specialties,
+            "qtypes": [{"code": q, "name": q, "question_count": counts.get(q, 0)} for q in QTYPES],
+            "protected": [
+                {"code": "protected", "name": "保命题"},
+                {"code": "required", "name": "标黄必考"},
+            ],
+            "paper_types": PAPER_TYPES,
+            "required_count": len(cfg.get("required_question_ids", [])),
+            "exclude_count": len(cfg.get("exclude_question_ids", [])),
+            "exclude_rule": cfg.get("exclude_rule") or {},
+            "short_answer_policy": cfg.get("short_answer_policy", "excluded"),
+            "question_count": sum(counts.values()),
+        }
+
+    base = cache.get_or_load("bank_dimension", bid, fp, _load_static)
+    return {**base, "templates": templates}

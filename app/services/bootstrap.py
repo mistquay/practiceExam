@@ -115,6 +115,8 @@ def ensure_admin(conn: sqlite3.Connection, at: str) -> int | None:
 
 
 def bootstrap() -> dict:
+    from app.services.db import close_pool
+    close_pool()
     ensure_schema()
     at = now_iso()
     conn = connect()

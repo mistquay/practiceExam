@@ -9,12 +9,14 @@ import json
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.config import STATIC_DIR
 from app.routers import admin, auth, banks, catalog, exams, practice, records, reports, self_tests
 from app.services.bootstrap import bootstrap
+from app.services.db import close_pool
 from app.services.registration import cleanup_loop
 from app.services.dto import forbidden_keys, forbidden_tokens
 from app.services.errors import ApiError
@@ -31,6 +33,7 @@ async def lifespan(_app: FastAPI):
         cleanup_task.cancel()
         with suppress(asyncio.CancelledError):
             await cleanup_task
+        close_pool()
 
 
 app = FastAPI(title="题库练习与考试", version="1.0", lifespan=lifespan)
@@ -49,9 +52,11 @@ async def server_time_and_answer_guard(request: Request, call_next):
 
     path = request.url.path
     if not path.startswith("/api/"):
-        # 前端是无构建链的原生 ESM，文件名不带版本哈希；强制按 ETag 重新验证（304 很便宜），
-        # 避免发版后浏览器按启发式缓存混用新旧模块。
-        response.headers.setdefault("Cache-Control", "no-cache")
+        # 字体文件不变，给予长缓存；无构建链 ESM 与样式维持按 ETag 快速验证，避免混用新旧模块。
+        if path.startswith("/static/fonts/"):
+            response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+        else:
+            response.headers.setdefault("Cache-Control", "no-cache")
         return response
     if not (path == "/api/exams" or path.startswith("/api/exams/")):
         return response
@@ -76,6 +81,10 @@ async def server_time_and_answer_guard(request: Request, call_next):
     }
     return Response(content=body, status_code=response.status_code,
                     headers=headers, media_type=response.media_type)
+
+
+# GZip 挂在最外层（Starlette 后加先执行）：先完成 /api/exams/* 原文安全扫描，再对大响应压缩传输。
+app.add_middleware(GZipMiddleware, minimum_size=512)
 
 
 app.include_router(auth.router)

@@ -23,7 +23,7 @@ if str(REPO_ROOT) not in sys.path:
 from app.db import connect  # noqa: E402
 from app.db.migrate import upgrade  # noqa: E402
 from app.routers.deps import get_conn  # noqa: E402
-from app.services.db import write_tx  # noqa: E402
+from app.services.db import close_pool, write_tx  # noqa: E402
 
 
 def test_request_connections_allow_sequential_worker_handoff(tmp_path, monkeypatch):
@@ -53,14 +53,17 @@ def test_request_connections_allow_sequential_worker_handoff(tmp_path, monkeypat
 
         with ThreadPoolExecutor(max_workers=1) as pool:
             assert pool.submit(use_on_another_worker).result() == 1
-            # yield 依赖的 finally 也可以在非创建线程执行。
+            # yield 依赖的 finally 也可以在非创建线程执行；连接归还连接池而非关闭。
             pool.submit(first.close).result()
-        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
-            conn.execute("SELECT 1")
+        assert conn.execute("SELECT 1").fetchone()[0] == 1
+        third = get_conn()
+        assert next(third) is conn
+        third.close()
         assert other.execute("SELECT 1").fetchone()[0] == 1
     finally:
         first.close()
         second.close()
+        close_pool()
 
 
 @pytest.fixture

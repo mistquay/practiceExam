@@ -5,12 +5,13 @@ import zipfile
 from urllib.parse import quote
 from xml.etree.ElementTree import ParseError
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from app.config import COOKIE_NAME
 from app.schemas import (
-    AuthorizationIn, BatchIn, BatchPatchIn, GradeIn, TemplatePatchIn, UserPatchIn,
+    AuthorizationIn, BatchIn, BatchPatchIn, GradeIn, TemplatePatchIn, UserCreateIn, UserPatchIn,
 )
 from app.services import admin as admin_service
 from app.services.auth import actor_of
@@ -28,10 +29,54 @@ def import_users(file: UploadFile = File(...), admin=Depends(admin_user),
     return admin_service.import_users(conn, actor_of(admin), file.file.read())
 
 
+@router.get("/users/export")
+def export_users(
+    q: str | None = None,
+    role: str | None = None,
+    status: str | None = None,
+    team: str | None = None,
+    admin=Depends(admin_user),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    body = admin_service.export_users_csv(conn, actor_of(admin), q=q, role=role, status=status, team=team)
+    return Response(body, media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote('用户列表.csv')}",
+        "Cache-Control": "no-store",
+    })
+
+
 @router.get("/users")
-def list_users(q: str | None = None, admin=Depends(admin_user),
-               conn: sqlite3.Connection = Depends(get_conn)):
-    return {"users": admin_service.list_users(conn, q)}
+def list_users(
+    q: str | None = None,
+    role: str | None = None,
+    status: str | None = None,
+    team: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(200, ge=1, le=500),
+    admin=Depends(admin_user),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    return admin_service.list_users_page(
+        conn, q=q, role=role, status=status, team=team, page=page, page_size=page_size,
+    )
+
+
+@router.post("/users", status_code=201)
+def create_user(
+    body: UserCreateIn,
+    admin=Depends(admin_user),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    return admin_service.create_user(conn, actor_of(admin), body)
+
+
+@router.get("/users/{user_id}/detail")
+def user_detail(
+    user_id: int,
+    admin=Depends(admin_user),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    return admin_service.user_detail(conn, user_id)
 
 
 @router.post("/users/{user_id}/reset-password")
@@ -40,10 +85,41 @@ def reset_password(user_id: int, admin=Depends(admin_user),
     return admin_service.reset_password(conn, actor_of(admin), user_id)
 
 
+@router.post("/users/{user_id}/revoke-sessions")
+def revoke_user_sessions(
+    user_id: int,
+    request: Request,
+    admin=Depends(admin_user),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    return admin_service.force_logout_user(
+        conn, actor_of(admin), user_id,
+        actor_user_id=int(admin["id"]), current_token=request.cookies.get(COOKIE_NAME),
+    )
+
+
 @router.patch("/users/{user_id}")
-def set_user_active(user_id: int, body: UserPatchIn, admin=Depends(admin_user),
-                    conn: sqlite3.Connection = Depends(get_conn)):
-    return admin_service.set_user_active(conn, actor_of(admin), user_id, body.active)
+def patch_user(user_id: int, body: UserPatchIn, admin=Depends(admin_user),
+               conn: sqlite3.Connection = Depends(get_conn)):
+    return admin_service.update_user(
+        conn, actor_of(admin), user_id,
+        actor_user_id=int(admin["id"]),
+        active=body.active, name=body.name, team=body.team, role=body.role,
+    )
+
+
+@router.delete("/users/{user_id}")
+def delete_user(user_id: int, admin=Depends(admin_user),
+                conn: sqlite3.Connection = Depends(get_conn)):
+    return admin_service.soft_delete_user(
+        conn, actor_of(admin), user_id, actor_user_id=int(admin["id"]),
+    )
+
+
+@router.post("/users/{user_id}/restore")
+def restore_user(user_id: int, admin=Depends(admin_user),
+                 conn: sqlite3.Connection = Depends(get_conn)):
+    return admin_service.restore_user(conn, actor_of(admin), user_id)
 
 
 # Deprecated：仅兼容旧客户端与历史记录，无新管理界面依赖；仍要求管理员角色。
@@ -182,6 +258,12 @@ def grade_item(body: GradeIn, admin=Depends(admin_user),
 
 
 @router.get("/audit")
-def list_audit(limit: int = Query(200, ge=1, le=1000), admin=Depends(admin_user),
-               conn: sqlite3.Connection = Depends(get_conn)):
-    return {"items": admin_service.list_audit(conn, limit)}
+def list_audit(
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    q: str | None = None,
+    action: str | None = None,
+    admin=Depends(admin_user),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    return admin_service.list_audit(conn, limit, offset=offset, q=q, action=action)

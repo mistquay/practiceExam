@@ -142,6 +142,8 @@ def upgrade(db_path: str | Path | None = None, to: str | None = None,
 
 def downgrade(db_path: str | Path | None = None, to: str = "0000") -> list[str]:
     """回滚到版本 `to`（不含）之后的全部迁移，返回被回滚的版本号（降序）。"""
+    from app.services.db import close_pool
+    close_pool()
     db = resolve_db_path(db_path)
     rolled: list[str] = []
     conn = connect(db)

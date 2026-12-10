@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import random
 import sqlite3
 from typing import Any
 
@@ -40,13 +41,16 @@ def active_bank_id(conn: sqlite3.Connection, bank_id: Any = None) -> int:
     return int(row["id"])
 
 
-def filters(conn: sqlite3.Connection, user, *, bank_id=None, **kwargs) -> dict:
+def filters(conn: sqlite3.Connection, user, *, bank_id=None, include_facets: bool = True, **kwargs) -> dict:
     from app.services.practice_selection import selection, matching_count, tag_facets, source_facets, specialty_facets
     bank = active_bank_id(conn, bank_id)
     sql, params = selection(conn, user, bank=bank, **kwargs)
+    total = matching_count(conn, sql, params)
+    if not include_facets:
+        return {"bank_id": bank, "total": total}
     return {"bank_id": bank, "tags": tag_facets(conn, bank), "sources": source_facets(conn, bank),
             "specialties": specialty_facets(conn, bank),
-            "total": matching_count(conn, sql, params)}
+            "total": total}
 
 
 def questions(conn: sqlite3.Connection, user, *, bank_id=None, count: Any = 20,
@@ -65,10 +69,25 @@ def questions(conn: sqlite3.Connection, user, *, bank_id=None, count: Any = 20,
         raise bad_request("题目数量必须是整数")
     if not 1 <= limit <= MAX_PRACTICE_COUNT:
         raise bad_request(f"题目数量需为 1~{MAX_PRACTICE_COUNT} 的整数")
-    total = matching_count(conn, sql, params)
-    sort = "RANDOM()" if order == "random" else "qv.id"
-    # active stable_id 唯一，来源使用 EXISTS，避免 JOIN 放大和重复出题。
-    rows = conn.execute("SELECT qv.*" + sql + " ORDER BY " + sort + " LIMIT ?", (*params, limit)).fetchall()
+    if order == "random":
+        # 先只取匹配的主键 id 并在内存随机抽样，再按主键批量回表，
+        # 省去一次 COUNT(*) 扫描并避免 SQLite 对全量长文本做 ORDER BY RANDOM()。
+        all_ids = [r[0] for r in conn.execute("SELECT qv.id" + sql, params)]
+        total = len(all_ids)
+        if not total:
+            rows = []
+        else:
+            picked = random.sample(all_ids, min(limit, total))
+            marks = ",".join("?" for _ in picked)
+            by_id = {
+                r["id"]: r
+                for r in conn.execute(f"SELECT * FROM question_versions WHERE id IN ({marks})", picked)
+            }
+            rows = [by_id[qid] for qid in picked if qid in by_id]
+    else:
+        total = matching_count(conn, sql, params)
+        # active stable_id 唯一，来源使用 EXISTS，避免 JOIN 放大和重复出题。
+        rows = conn.execute("SELECT qv.*" + sql + " ORDER BY qv.id LIMIT ?", (*params, limit)).fetchall()
     out = []
     for row in rows:
         out.append({

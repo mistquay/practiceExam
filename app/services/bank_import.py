@@ -212,6 +212,8 @@ def confirm(conn, user, token):
         from app.services.subjects import sync_subjects
         sync_subjects(conn, bank)
         audit.log(conn, user["employee_no"], "bank.import", f"bank_versions:{bank}", at=at, after=stored["summary"])
+    from app.services import cache
+    cache.invalidate()
     # 数据已提交，临时文件清理失败不能把成功导入报告为失败。
     try:
         path.unlink(missing_ok=True)

@@ -32,9 +32,9 @@ def practice_filters(
 
 
 @router.get("/filters")
-def filters(options=Depends(practice_filters), user=Depends(current_user),
+def filters(facets: bool = True, options=Depends(practice_filters), user=Depends(current_user),
             conn: sqlite3.Connection = Depends(get_conn)):
-    return practice_service.filters(conn, user, **options)
+    return practice_service.filters(conn, user, include_facets=facets, **options)
 
 
 @router.get("/questions")

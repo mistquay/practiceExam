@@ -16,9 +16,11 @@ from decimal import Decimal
 from app.models import PERSON_CATEGORIES, QTYPE_SHORT
 from app.rules.paper import (
     allowed_specialties,
+    compose_paper,
+    find_paper,
     question_dto,
     read_snapshot,
-    replay_paper,
+    store_paper,
     template_for,
 )
 from app.rules.scoring import grade
@@ -131,6 +133,13 @@ def available(conn: sqlite3.Connection, user: dict | sqlite3.Row, *, bank_id: An
         "WHERE b.status = 'open' AND t.status = 'active' AND bv.status = 'active' "
         "ORDER BY b.start_at, b.id"
     ).fetchall()
+    used_by_batch = {
+        r["batch_id"]: int(r["n"])
+        for r in conn.execute(
+            "SELECT batch_id, COUNT(*) AS n FROM attempts WHERE user_id = ? AND batch_id IS NOT NULL GROUP BY batch_id",
+            (user["id"],),
+        )
+    }
     out = []
     for row in rows:
         if bank_id not in (None, "") and str(row["bank_version_id"]) != str(bank_id):
@@ -145,9 +154,7 @@ def available(conn: sqlite3.Connection, user: dict | sqlite3.Row, *, bank_id: An
             continue
         if not _in_window(row, moment) or not _in_list(row, user):
             continue
-        used = conn.execute(
-            "SELECT COUNT(*) FROM attempts WHERE user_id = ? AND batch_id = ?", (user["id"], row["id"])
-        ).fetchone()[0]
+        used = used_by_batch.get(row["id"], 0)
         out.append({
             "batch_id": row["id"],
             "template_id": row["template_id"],
@@ -223,13 +230,21 @@ def start(conn: sqlite3.Connection, user: dict | sqlite3.Row, body: Any) -> dict
         if end is not None:
             deadline = min(deadline, end.isoformat(timespec="seconds"))
 
-    with write_tx(conn):
+    # 组卷读取与洗牌/哈希在写锁外完成，store_paper 在事务内幂等复用同 seed 锁卷。
+    found = find_paper(conn, template, seed, person, specialty_code)
+    draft = None
+    if found is None:
         try:
-            paper_id, snapshot_hash, _ = replay_paper(
-                conn, template, seed, person, specialty_code, at=at
-            )
+            draft = compose_paper(conn, template, seed, person, specialty_code)
         except ValueError as exc:
             raise bad_request(f"当前人员类别/专业无法组卷：{exc}") from exc
+
+    with write_tx(conn):
+        if found is not None:
+            paper_id, snapshot_hash = int(found["id"]), found["snapshot_hash"]
+        else:
+            paper_id, _ = store_paper(conn, draft, at=at)
+            snapshot_hash = draft.snapshot_hash
         cur = conn.execute(
             "INSERT INTO attempts (user_id, batch_id, paper_id, authorization_id, "
             "person_category_snapshot, specialty_snapshot, started_at, deadline_at, status, "

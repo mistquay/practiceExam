@@ -8,16 +8,16 @@ from fastapi import Depends, Request
 
 from app.config import COOKIE_NAME
 from app.services.auth import user_by_token
-from app.services.db import connection
+from app.services.db import acquire_conn, release_conn
 from app.services.errors import forbidden, unauthorized
 
 
 def get_conn() -> Iterator[sqlite3.Connection]:
-    conn = connection()
+    conn = acquire_conn()
     try:
         yield conn
     finally:
-        conn.close()
+        release_conn(conn)
 
 
 def current_user(request: Request, conn: sqlite3.Connection = Depends(get_conn)) -> sqlite3.Row:

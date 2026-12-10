@@ -138,7 +138,7 @@ def test_migration_0006_backfills_specialty_code(tmp_path, monkeypatch):
         conn.execute("INSERT INTO user_study_profiles VALUES (1, ?, '重点人员', ?, '2026-01-01'), "
                      "(2, ?, '领导人员', NULL, '2026-01-01')", (bank, live, bank))
     conn.close()
-    assert upgrade(db) == ["0006"]
+    assert upgrade(db) == ["0006", "0007", "0008"]
     conn = connect(db)
     rows = conn.execute("SELECT user_id, elective_subject_id, specialty_code FROM user_study_profiles "
                         "ORDER BY user_id").fetchall()

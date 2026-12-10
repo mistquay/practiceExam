@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from app.services import registration
 
 from app.config import COOKIE_NAME, COOKIE_SECURE, SESSION_TTL_SECONDS
-from app.schemas import LoginIn
+from app.schemas import ChangePasswordIn, LoginIn
 from app.services import auth as auth_service
 from app.services.db import write_tx
 from app.services.errors import unauthorized
@@ -53,10 +53,11 @@ async def register(request: Request, response: Response, conn: sqlite3.Connectio
 
 @router.post("/login")
 def login(body: LoginIn, response: Response, conn: sqlite3.Connection = Depends(get_conn)):
+    # bcrypt 校验在写锁外执行，避免并发登录串行阻塞所有写事务。
+    user = auth_service.login(conn, body.employee_no, body.password)
+    if user is None:
+        raise unauthorized("用户名或密码错误")
     with write_tx(conn):
-        user = auth_service.login(conn, body.employee_no, body.password)
-        if user is None:
-            raise unauthorized("用户名或密码错误")
         token, _expires = auth_service.create_session(conn, user["id"])
     response.set_cookie(
         COOKIE_NAME, token, max_age=SESSION_TTL_SECONDS, httponly=True,
@@ -79,3 +80,21 @@ def logout(request: Request, response: Response, conn: sqlite3.Connection = Depe
 def me(user: sqlite3.Row = Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
     """返回登录账号与角色；authorization 为 deprecated 历史兼容字段，非登录或考试前提。"""
     return auth_service.user_dto(conn, user)
+
+
+@router.post("/change-password")
+def change_password(
+    body: ChangePasswordIn,
+    request: Request,
+    response: Response,
+    user: sqlite3.Row = Depends(current_user),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return auth_service.change_password(
+        conn,
+        user,
+        body.current_password,
+        body.new_password,
+        current_token=request.cookies.get(COOKIE_NAME),
+    )

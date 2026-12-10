@@ -13,6 +13,11 @@ class LoginIn(StrictDto):
     password: str
 
 
+class ChangePasswordIn(StrictDto):
+    current_password: str
+    new_password: str
+
+
 class ExamStartIn(StrictDto):
     self_service: bool = False
     person_category: str | None = None
@@ -48,8 +53,19 @@ class AuthorizationIn(StrictDto):
     note: str | None = None
 
 
+class UserCreateIn(StrictDto):
+    employee_no: str
+    name: str
+    team: str | None = ""
+    role: str = "examinee"
+    password: str | None = None
+
+
 class UserPatchIn(StrictDto):
-    active: bool
+    active: bool | None = None
+    name: str | None = None
+    team: str | None = None
+    role: str | None = None
 
 
 class TemplatePatchIn(StrictDto):

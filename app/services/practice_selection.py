@@ -5,41 +5,64 @@ import sqlite3
 from typing import Any
 
 from app.models import QTYPES
+from app.services import cache
 from app.services.errors import bad_request
 
 TAG_TYPES = {"color_group": "颜色分组", "data_issue": "数据标记"}
 
 
+def _facets_bundle(conn: sqlite3.Connection, bank: int) -> dict[str, Any]:
+    """按题库版本缓存标签/来源/专业维度与有效源文件 ID 集合，避免高频筛选重复扫全库。"""
+    fp = cache.bank_fingerprint(conn, bank)
+
+    def _load() -> dict[str, Any]:
+        tags = [{"code": "protected", "name": "仅保命题"},
+                {"code": "required", "name": "仅必答题"}]
+        rows = conn.execute(
+            "SELECT DISTINCT t.tag_type, t.tag_value FROM question_tags t "
+            "JOIN question_versions q ON q.bank_version_id = t.bank_version_id "
+            "AND q.stable_id = t.stable_id AND q.retired = 0 "
+            "WHERE t.bank_version_id = ? AND t.tag_type IN ('color_group', 'data_issue') "
+            "ORDER BY t.tag_type, t.tag_value", (bank,))
+        tags.extend({"code": r["tag_type"] + ":" + r["tag_value"],
+                     "name": TAG_TYPES[r["tag_type"]] + "：" + r["tag_value"]} for r in rows)
+        sources = [dict(r) for r in conn.execute(
+            "SELECT sf.id, sf.rel_path, sf.sheet, COUNT(DISTINCT q.stable_id) AS question_count "
+            "FROM source_files sf JOIN question_sources qs ON qs.source_file_id = sf.id "
+            "AND qs.bank_version_id = sf.bank_version_id "
+            "JOIN question_versions q ON q.bank_version_id = qs.bank_version_id "
+            "AND q.stable_id = qs.stable_id AND q.retired = 0 "
+            "WHERE sf.bank_version_id = ? GROUP BY sf.id ORDER BY sf.rel_path, sf.sheet", (bank,))]
+        specialties = [dict(r) for r in conn.execute(
+            "SELECT DISTINCT t.tag_value AS code, COALESCE(s.name, t.tag_value) AS name "
+            "FROM question_tags t JOIN question_versions q ON q.bank_version_id=t.bank_version_id "
+            "AND q.stable_id=t.stable_id AND q.retired=0 LEFT JOIN specialties s ON s.code=t.tag_value "
+            "WHERE t.bank_version_id=? AND t.tag_type='specialty' ORDER BY code", (bank,))]
+        valid_sources = frozenset(
+            r[0] for r in conn.execute("SELECT id FROM source_files WHERE bank_version_id = ?", (bank,))
+        )
+        return {
+            "tags": tags,
+            "tag_codes": frozenset(t["code"] for t in tags),
+            "sources": sources,
+            "specialties": specialties,
+            "specialty_codes": frozenset(s["code"] for s in specialties),
+            "valid_sources": valid_sources,
+        }
+
+    return cache.get_or_load("practice_facets", bank, fp, _load)
+
+
 def tag_facets(conn: sqlite3.Connection, bank: int) -> list[dict]:
-    items = [{"code": "protected", "name": "仅保命题"},
-             {"code": "required", "name": "仅必答题"}]
-    rows = conn.execute(
-        "SELECT DISTINCT t.tag_type, t.tag_value FROM question_tags t "
-        "JOIN question_versions q ON q.bank_version_id = t.bank_version_id "
-        "AND q.stable_id = t.stable_id AND q.retired = 0 "
-        "WHERE t.bank_version_id = ? AND t.tag_type IN ('color_group', 'data_issue') "
-        "ORDER BY t.tag_type, t.tag_value", (bank,))
-    items.extend({"code": r["tag_type"] + ":" + r["tag_value"],
-                  "name": TAG_TYPES[r["tag_type"]] + "：" + r["tag_value"]} for r in rows)
-    return items
+    return _facets_bundle(conn, bank)["tags"]
 
 
 def source_facets(conn: sqlite3.Connection, bank: int) -> list[dict]:
-    return [dict(r) for r in conn.execute(
-        "SELECT sf.id, sf.rel_path, sf.sheet, COUNT(DISTINCT q.stable_id) AS question_count "
-        "FROM source_files sf JOIN question_sources qs ON qs.source_file_id = sf.id "
-        "AND qs.bank_version_id = sf.bank_version_id "
-        "JOIN question_versions q ON q.bank_version_id = qs.bank_version_id "
-        "AND q.stable_id = qs.stable_id AND q.retired = 0 "
-        "WHERE sf.bank_version_id = ? GROUP BY sf.id ORDER BY sf.rel_path, sf.sheet", (bank,))]
+    return _facets_bundle(conn, bank)["sources"]
 
 
 def specialty_facets(conn, bank):
-    return [dict(r) for r in conn.execute(
-        "SELECT DISTINCT t.tag_value AS code, COALESCE(s.name, t.tag_value) AS name "
-        "FROM question_tags t JOIN question_versions q ON q.bank_version_id=t.bank_version_id "
-        "AND q.stable_id=t.stable_id AND q.retired=0 LEFT JOIN specialties s ON s.code=t.tag_value "
-        "WHERE t.bank_version_id=? AND t.tag_type='specialty' ORDER BY code", (bank,))]
+    return _facets_bundle(conn, bank)["specialties"]
 
 
 def selection(conn: sqlite3.Connection, user, *, bank: int,
@@ -66,9 +89,12 @@ def selection(conn: sqlite3.Connection, user, *, bank: int,
         files = subjects.subject_files(conn, bank, subject_ids)
         scoped_files = files if scoped_files is None else sorted(set(scoped_files) & set(files))
     specialties = list(dict.fromkeys(specialty_codes or []))
-    # 只在确有传值时才查目录校验，避免每次选题都多两条查询
-    if specialties and not set(specialties) <= {s["code"] for s in specialty_facets(conn, bank)}:
-        raise bad_request("无效专业")
+    # 校验命中进程内维度缓存，避免每次选题额外发 SQL。
+    bundle = None
+    if specialties:
+        bundle = _facets_bundle(conn, bank)
+        if not set(specialties) <= bundle["specialty_codes"]:
+            raise bad_request("无效专业")
     if order not in ("sequence", "random") or source not in ("all", "wrong", "unpracticed"):
         raise bad_request("无效的练习顺序或题目范围")
     # 多选题型取并集，同时兼容旧链接和接口的单题型参数。
@@ -77,11 +103,13 @@ def selection(conn: sqlite3.Connection, user, *, bank: int,
         raise bad_request("无效题型")
     tags = list(dict.fromkeys(tags or []))
     source_file_ids = list(dict.fromkeys(source_file_ids or []))
-    if tags and not set(tags) <= {t["code"] for t in tag_facets(conn, bank)}:
-        raise bad_request("无效标签")
+    if tags:
+        bundle = bundle or _facets_bundle(conn, bank)
+        if not set(tags) <= bundle["tag_codes"]:
+            raise bad_request("无效标签")
     if source_file_ids:
-        valid = {r[0] for r in conn.execute("SELECT id FROM source_files WHERE bank_version_id = ?", (bank,))}
-        if not set(source_file_ids) <= valid:
+        bundle = bundle or _facets_bundle(conn, bank)
+        if not set(source_file_ids) <= bundle["valid_sources"]:
             raise bad_request("来源不存在或不属于当前题库")
     sql = " FROM question_versions qv WHERE qv.bank_version_id = ? AND qv.retired = 0"
     params: list[Any] = [bank]

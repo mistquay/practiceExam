@@ -371,7 +371,7 @@ def test_migration_up_down_up_on_db_copy(tmp_path):
     """在 db 副本上正向 → 回滚 → 正向；回滚快照保留旧数据可查。"""
     db = tmp_path / "mig" / "roundtrip.db"
     db.parent.mkdir(parents=True, exist_ok=True)
-    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005", "0006"]
+    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"]
     conn = sqlite3.connect(db)
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "attempts" in tables and "schema_migrations" in tables
@@ -381,16 +381,16 @@ def test_migration_up_down_up_on_db_copy(tmp_path):
     conn.commit()
     conn.close()
 
-    assert downgrade(db) == ["0006", "0005", "0004", "0003", "0002", "0001"]
-    # 第一轮回滚（最新迁移 0006）的归档才包含回滚前业务数据。
-    archive = sorted((db.parent / "backups").glob("roundtrip.rollback-from-0006.*.db"))
+    assert downgrade(db) == ["0008", "0007", "0006", "0005", "0004", "0003", "0002", "0001"]
+    # 第一轮回滚（最新迁移 0008）的归档才包含回滚前业务数据。
+    archive = sorted((db.parent / "backups").glob("roundtrip.rollback-from-0008.*.db"))
     assert archive, "回滚前必须 VACUUM INTO 归档"
     conn = sqlite3.connect(archive[-1])
     assert conn.execute("SELECT COUNT(*) FROM bank_versions WHERE code='legacy'").fetchone()[0] == 1
     assert conn.execute("SELECT after_value FROM audit_logs WHERE action='legacy.score'").fetchone()[0] == '{"score": 88}'
     conn.close()
 
-    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005", "0006"]
+    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"]
     conn = sqlite3.connect(db)
     assert conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM bank_versions WHERE code='legacy'").fetchone()[0] == 0

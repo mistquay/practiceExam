@@ -430,18 +430,18 @@ def test_reload_idempotent_and_answer_correction(prep, tmp_path):
 
 def test_migration_upgrade_downgrade_upgrade(tmp_path):
     db = tmp_path / "m.db"
-    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005", "0006"]
+    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"]
     conn = connect(db)
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     conn.close()
     assert ALL_TABLES <= tables
-    assert downgrade(db, "0000") == ["0006", "0005", "0004", "0003", "0002", "0001"]
+    assert downgrade(db, "0000") == ["0008", "0007", "0006", "0005", "0004", "0003", "0002", "0001"]
     conn = connect(db)
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     conn.close()
     assert not ALL_TABLES & tables
     assert list((tmp_path / "backups").glob("m.rollback-from-0001.*.db")), "回滚前当前库必须先归档"
-    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005", "0006"]
+    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"]
 
 
 def test_no_drop_or_to_sql_replace():

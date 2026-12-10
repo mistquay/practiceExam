@@ -48,27 +48,70 @@ def start(conn, user, body):
     moment = utcnow()
     at = moment.isoformat(timespec='seconds')
     seed = 'free:' + secrets.token_hex(16)
+    # 先在写锁外只查轻量元数据 (id, qtype, is_required) 完成抽样，再按主键批量回表，
+    # 避免拉取整库长文本并彻底消除组卷阶段对全局写锁的占用。
+    bank, sql, params = scope(conn, user, body)
+    by_type_req: dict[str, list[int]] = {q: [] for q in QTYPES}
+    by_type_opt: dict[str, list[int]] = {q: [] for q in QTYPES}
+    for row in conn.execute('SELECT qv.id, qv.qtype, qv.is_required' + sql, params):
+        qt = row['qtype']
+        if qt in by_type_req:
+            (by_type_req if row['is_required'] else by_type_opt)[qt].append(row['id'])
+    rng = secrets.SystemRandom()
+    picked_ids: list[int] = []
+    shortages = []
+    for qtype in QTYPES:
+        need = counts.get(qtype, 0)
+        if not need:
+            continue
+        req = by_type_req[qtype]
+        opt = by_type_opt[qtype]
+        avail = len(req) + len(opt)
+        if avail < need:
+            shortages.append(f'{qtype}：需要 {need}，可用 {avail}，缺 {need - avail}')
+        else:
+            # 范围内的标黄必答题先放入，其余随机补齐
+            p_req = rng.sample(req, min(need, len(req)))
+            picked_ids.extend(p_req)
+            if len(p_req) < need:
+                picked_ids.extend(rng.sample(opt, need - len(p_req)))
+    if shortages:
+        raise bad_request('题量不足；' + '；'.join(shortages))
+    rng.shuffle(picked_ids)
+    marks = ','.join('?' for _ in picked_ids)
+    rows_by_id = {
+        r['id']: dict(r)
+        for r in conn.execute(f'SELECT * FROM question_versions WHERE id IN ({marks})', picked_ids)
+    }
+    chosen = [rows_by_id[qid] for qid in picked_ids if qid in rows_by_id]
+    if len(chosen) != n:
+        raise bad_request('题量不足，请刷新后重试')
+
+    code = f'__system_free_{bank}'
+    config = {'bank_id': bank, 'person_category': body.person_category,
+              'specialty_code': body.specialty_code, 'tags': body.tags,
+              'specialty_codes': body.specialty_codes, 'scope_mode': body.scope_mode,
+              'source_file_ids': body.source_file_ids, 'subject_ids': body.subject_ids,
+              'counts': {q: counts.get(q, 0) for q in QTYPES},
+              'duration_min': body.duration_min, 'total_score': 100,
+              'score_rule': 'equal_cents_remainder_by_sequence', 'grading': 'objective_then_self_review'}
+    specialty_snapshot = ';'.join(body.specialty_codes) or body.specialty_code
+    items = []
+    base, remainder = divmod(10000, n)
+    for i, q in enumerate(chosen):
+        items.append({
+            'seq': i + 1, 'stable_id': q['stable_id'], 'question_version_id': q['id'],
+            'qtype': q['qtype'], 'stem': q['stem'], 'options': json.loads(q['options'] or '{}'),
+            'answer': q['answer'], 'answer_raw': q['answer_raw'], 'basis': q['basis'],
+            'analysis': q['analysis'], 'score': (base + int(i < remainder)) / 100,
+            'is_required': int(q['is_required']),
+        })
+    snapshot_hash = sha256_text(json_dumps({'selection': config, 'items': items, 'seed': seed}))
+    deadline = add_minutes(moment, body.duration_min)
+    selection_str = json_dumps(config)
+
     with write_tx(conn):
-        bank, sql, params = scope(conn, user, body)
-        pool = [dict(r) for r in conn.execute('SELECT qv.*' + sql, params)]
-        rng = secrets.SystemRandom()
-        chosen = []
-        shortages = []
-        for qtype in QTYPES:
-            need = counts.get(qtype, 0)
-            candidates = [q for q in pool if q['qtype'] == qtype]
-            if len(candidates) < need:
-                shortages.append(f'{qtype}：需要 {need}，可用 {len(candidates)}，缺 {need-len(candidates)}')
-            else:
-                # 范围内的标黄必答题先放入，其余随机补齐
-                required = [q for q in candidates if q['is_required']]
-                picked = rng.sample(required, min(need, len(required)))
-                chosen.extend(picked + rng.sample([q for q in candidates if not q['is_required']], need - len(picked)))
-        if shortages:
-            raise bad_request('题量不足；' + '；'.join(shortages))
-        rng.shuffle(chosen)
         # 仅满足历史 NOT NULL 外键的系统兼容层，不提供规则、不限制类别、不对 UI 开放。
-        code = f'__system_free_{bank}'
         conn.execute(
             "INSERT INTO paper_templates (code, version, name, paper_type, bank_version_id, "
             "question_count, total_score, pass_score, duration_min, status, created_at, specialty_rule, "
@@ -77,34 +120,16 @@ def start(conn, user, body):
             "'[]', '[]', '{}', 'system_random', 'self_review' "
             "WHERE NOT EXISTS (SELECT 1 FROM paper_templates WHERE code=?)", (code, bank, at, code))
         tid = conn.execute('SELECT id FROM paper_templates WHERE code=?', (code,)).fetchone()[0]
-        config = {'bank_id': bank, 'person_category': body.person_category,
-                  'specialty_code': body.specialty_code, 'tags': body.tags,
-                  'specialty_codes': body.specialty_codes, 'scope_mode': body.scope_mode,
-                  'source_file_ids': body.source_file_ids, 'subject_ids': body.subject_ids,
-                  'counts': {q: counts.get(q, 0) for q in QTYPES},
-                  'duration_min': body.duration_min, 'total_score': 100,
-                  'score_rule': 'equal_cents_remainder_by_sequence', 'grading': 'objective_then_self_review'}
-        specialty_snapshot = ';'.join(body.specialty_codes) or body.specialty_code
-        draft = PaperDraft(tid, code, 1, bank, seed, body.person_category, specialty_snapshot)
-        base, remainder = divmod(10000, n)
-        for i, q in enumerate(chosen):
-            draft.items.append({
-                'seq': i+1, 'stable_id': q['stable_id'], 'question_version_id': q['id'],
-                'qtype': q['qtype'], 'stem': q['stem'], 'options': json.loads(q['options'] or '{}'),
-                'answer': q['answer'], 'answer_raw': q['answer_raw'], 'basis': q['basis'],
-                'analysis': q['analysis'], 'score': (base + int(i < remainder)) / 100,
-                'is_required': int(q['is_required']),
-            })
-        draft.question_count, draft.total_score = n, 100
-        draft.snapshot_hash = sha256_text(json_dumps({'selection': config, 'items': draft.items, 'seed': seed}))
+        draft = PaperDraft(tid, code, 1, bank, seed, body.person_category, specialty_snapshot,
+                           items=items, snapshot_hash=snapshot_hash, question_count=n, total_score=100)
         paper_id, _ = store_paper(conn, draft, at=at)
-        conn.execute('UPDATE papers SET selection_json=? WHERE id=?', (json_dumps(config), paper_id))
+        conn.execute('UPDATE papers SET selection_json=? WHERE id=?', (selection_str, paper_id))
         cur = conn.execute(
             "INSERT INTO attempts (user_id, paper_id, person_category_snapshot, specialty_snapshot, "
             "started_at, deadline_at, exam_mode, pass_score_snapshot, duration_min_snapshot) "
             "VALUES (?, ?, ?, ?, ?, ?, 'self_service', 60, ?)",
             (user['id'], paper_id, body.person_category, specialty_snapshot, at,
-             add_minutes(moment, body.duration_min), body.duration_min))
+             deadline, body.duration_min))
         aid = cur.lastrowid
         audit.log(conn, user['employee_no'], 'self_test.start', f'attempts:{aid}', at=at, after=config)
     return exam.view(conn, user, aid)
