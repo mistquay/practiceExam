@@ -12,3 +12,7 @@ __pycache__/
 /2026-11-12/
 /archive/
 *.xls.zip
+
+# 道友提供的第三方答题 App（含 APK 签名密钥 release.jks），不进仓库
+/安全知识答题/
+/安全知识答题.zip
