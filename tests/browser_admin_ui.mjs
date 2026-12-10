@@ -11,7 +11,7 @@ export async function checkAdminUi() {
     throw Error('用户管理未渲染完成');
   }
   location.hash = '/';
-  await waitFor(() => !!document.querySelector('.self-test-form'));
+  await waitFor(() => !!document.querySelector('.plan, .onboard'));
   const measurements = [];
   for (const path of ['/admin/users', '/admin/auth', '/admin/auth?user=1', '/admin/unknown']) {
     const previous = document.querySelector('.view');

@@ -1816,6 +1816,8 @@ select.input {
 }
 
 .table-scroll {
+  /* 让表头里的 .sr-only（绝对定位）以滚动容器为参照，否则会溢出视口撑宽页面 */
+  position: relative;
   overflow-x: auto;
   margin: 0 -10px;
   padding: 0 10px;
@@ -2946,7 +2948,7 @@ kbd {
   }
 
   .dock .btn {
-    flex: 1;
+    flex: 1 1 auto;
   }
 
   .search,

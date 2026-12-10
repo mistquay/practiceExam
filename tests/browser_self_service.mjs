@@ -1,4 +1,6 @@
 // Node >=22，真实独立 Chrome CDP 浏览器验收；不得连接运行库或个人浏览器。
+// 流程：设置考试范围（人员题库 + 子专业）→ 学习台 → 题库页按文件 → 按范围练习 →
+// 高级筛选标签菜单的手机端交互 → 按考试范围模拟考试（含 19 道标黄必答题）→ 交卷与记录。
 // 需 EXAM_BROWSER_CDP=ws://127.0.0.1:port/devtools/page/id、EXAM_BROWSER_URL、
 // EXAM_BROWSER_USER、EXAM_BROWSER_PASSWORD；详见 docs/acceptance/PRACTICE_FILTERS.md。
 import assert from 'node:assert/strict';
@@ -31,6 +33,7 @@ async function act(selector, method, ...args) {
     steps: [{ m: 'locator', args: [selector] }], action: { m: method, args },
   }));
 }
+const byText = (selector, text) => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>e.textContent.trim().startsWith(${JSON.stringify(text)}))`;
 const button = (name) => pointerClick(`[...(document.querySelector('.tag-picker-panel:not([hidden])') || document).querySelectorAll('button')].find(e=>e.textContent===${JSON.stringify(name)})`);
 async function select(name, value) {
   const index = await evaluate(`(() => { const label=[...document.querySelectorAll('label')]
@@ -73,13 +76,54 @@ try {
   await act('input[name="employee_no"]', 'fill', username);
   await act('input[name="password"]', 'fill', password);
   await act('button[type="submit"]', 'click');
-  await wait(`!!document.querySelector('exam-tag-picker') && !document.querySelector('form button[type="submit"]').disabled`);
+  await wait(`document.getElementById('main-nav')?.children.length > 0 && !!document.querySelector('.plan, .onboard')`);
   const me = await evaluate(`(async()=> (await fetch('/api/auth/me')).json())()`);
   assert.equal(me.authorization, null, '验收账号必须无人员授权');
+
+  // 1. 设置考试范围：只列重点 / 一线，其余收进「更多」；子专业单选、默认配电带电，实时显示范围。
+  await command('viewport', '1280', '900');
+  await command('goto', `${origin}/#/?setup=1`);
+  await wait(`!!document.querySelector('.onboard [aria-label="人员题库"] .choice')`);
+  const choices = (label) => evaluate(`[...document.querySelectorAll('.onboard [aria-label="${label}"] .choice')].map(e=>e.textContent)`);
+  assert.deepEqual(await choices('人员题库'), ['重点人员', '一线人员']);
+  assert.deepEqual(await choices('其他人员题库'), ['专业管理人员', '领导人员']);
+  assert.equal(await evaluate(`document.querySelectorAll('.onboard [aria-label="人员题库"] small').length`), 0, '人员选项不配说明文字');
+  await pointerClick(byText('.onboard .choice', '重点人员'));
+  await wait(`document.querySelector('.onboard .scope-sum').textContent.includes('18 个题库文件 · 共 920 题')`);
+  assert.deepEqual(await choices('配电安规'), ['配电一次运检', '配电二次运检', '配电带电', '配网调控', '配电电缆', '配电施工']);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.onboard .choice[aria-pressed="true"]')].map(e=>e.textContent)`), ['重点人员', '配电带电']);
+  await pointerClick(byText('.onboard .choice', '一线人员'));
+  await wait(`document.querySelector('.onboard .scope-sum').textContent.includes('17 个题库文件 · 共 899 题')`);
+  await pointerClick(byText('.onboard button', '保存'));
+  await wait(`!!document.querySelector('.plan') && document.querySelector('.plan').textContent.includes('一线人员 · 配电带电')`);
+  assert((await command('read')).includes('17 个题库文件、899 道题'));
+
+  // 2. 题库页：一行一个题库文件，「我的考试范围」分必考 / 专业，其余标注不在范围。
+  await command('goto', `${origin}/#/bank`);
+  await wait(`!!document.querySelector('.bank-list tbody tr:not(.grp)')`);
+  const rows = () => evaluate(`[...document.querySelectorAll('.bank-list tbody tr')].map(e=>e.classList.contains('grp')?'#'+e.textContent:e.querySelector('.code')?.textContent).filter(Boolean)`);
+  assert.deepEqual(await rows(), ['#必考 · 一线人员题库（16 个文件，745 题）', '1', '5', '8', '15', '18', '19', '21', '22', '23', '24', '30-1', '37', '43', '45', '46', 'Z',
+    '#专业 · 配电带电（1 个文件，155 题）', '30-4', '#专项（不另计题量）']);
+  await pointerClick(byText('.seg button', '其他题库文件'));
+  await wait(`document.querySelector('.bank-list tbody tr.grp').textContent.includes('不在你的考试范围')`);
+  assert(!(await rows()).includes('30-4') && (await rows()).includes('4'), '其他题库文件不含范围内文件，含重点人员版本 4 号');
+  await pointerClick(byText('.seg button', '我的考试范围'));
+  await wait(`!!${byText('.bank-list button', '只练保命题')} && !${byText('.bank-list button', '只练保命题')}.disabled`);
+  await pointerClick(byText('.bank-list button', '只练保命题'));
+  await wait(`location.hash.includes('scope_mode=scope') && !!document.querySelector('.question-card')`);
+  console.log('PASS 范围设置（一线 17 文件 899 题 / 重点 18 文件 920 题）、题库按文件分组、按范围练习保命题');
+
+  // 3. 高级筛选（自由组合）的标签菜单：手机端交互与布局。
+  await command('goto', `${origin}/#/bank`);
+  await wait(`!!document.querySelector('details.disclosure')`);
+  await evaluate(`(()=>{const d=document.querySelector('details.disclosure');d.open=true;d.dispatchEvent(new Event('toggle'));return true})()`);
+  await wait(`!!document.querySelector('exam-tag-picker') && !document.querySelector('form button[type="submit"]').disabled`);
   const measurements = [];
   for (const width of [320, 390]) {
     await command('viewport', String(width), '844', '--mobile');
     await button('清空筛选');
+    // 题数统计结束后再量高度：「正在统计」与结果文案在窄屏下行数不同。
+    await wait(`!document.querySelector('form [role="status"]').textContent.includes('正在')`);
     for (const title of ['专业', '题目来源', '题目标签']) {
       const before = await evaluate(`document.querySelector('form').getBoundingClientRect().height`);
       await act(`form:not(.self-test-form) .tag-picker-trigger[aria-label="${title}"]`, 'click');
@@ -155,12 +199,12 @@ try {
   assert((await evaluate(`document.querySelector('form [role="status"]').textContent`))
     .includes(expected ? `匹配 ${expected} 道题` : '没有符合条件'));
   await button('清空筛选');
-  await wait(`!!document.querySelector('.self-test-form')`);
-  await evaluate(`(()=>{document.querySelector('.self-test-form').closest('details').open=true;return true})()`);
-  await act('.self-test-form select[aria-label="人员题库"]', 'selectOption', '一线人员');
-  await wait(`!document.querySelector('.self-test-form button[type="submit"]').disabled`);
-  // 保留原 100 题纯客观开考/交卷覆盖；首页不再选择模板或受限专业。
-  await button('随机组卷并开考');
+
+  // 4. 按考试范围模拟考试：100 题，范围内 19 道标黄必答题每次都在卷内。
+  await command('goto', `${origin}/#/mock`);
+  await wait(`!!${byText('button', '开始考试')} && !${byText('button', '开始考试')}.disabled`);
+  assert((await command('read')).includes('一线人员 · 配电带电'));
+  await pointerClick(byText('button', '开始考试'));
   await wait(`location.hash.startsWith('#/exam/') && !!document.querySelector('.timer')`);
   assert(!(await command('read')).includes('非正式'));
   const attempt = await evaluate(`(async()=> (await fetch('/api/exams/'+location.hash.split('/').pop())).json())()`);
@@ -168,6 +212,7 @@ try {
   assert.equal(attempt.exam_mode, 'self_service');
   assert.equal(attempt.paper_type, 'mock');
   assert.equal(attempt.questions.length, 100);
+  assert.equal(attempt.questions.filter((q) => q.is_required).length, 19, '必须带上 19 道标黄必答题');
   await button('交卷');
   await wait(`!!document.querySelector('.result-summary')`);
   assert.equal(await evaluate(`document.querySelector('.score').textContent`), '0');
@@ -175,7 +220,7 @@ try {
   await act('a[href="#/history"]', 'click');
   await wait(`document.body.innerText.includes('模拟考试') && !document.querySelector('.loading')`);
   assert(!(await command('read')).includes('非正式'));
-  console.log('PASS 首页选题、100题开考、交卷计分和模拟考试记录');
+  console.log('PASS 按考试范围 100 题开考（含 19 道必答题）、交卷计分和模拟考试记录');
   console.log(JSON.stringify(measurements));
 } finally {
   close();

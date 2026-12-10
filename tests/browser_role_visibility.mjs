@@ -25,7 +25,7 @@ async function login(user, password) {
   await evaluate(`(()=>{document.querySelector('[name=employee_no]').value=${JSON.stringify(user)};
     document.querySelector('[name=password]').value=${JSON.stringify(password)};
     document.querySelector('form').requestSubmit();return true})()`);
-  await wait(`!!document.querySelector('.self-test-form')`);
+  await wait(`document.getElementById('main-nav')?.children.length > 0 && !!document.querySelector('.plan, .onboard')`);
 }
 async function snapshot() {
   return evaluate(`(()=>{const controls=[...document.querySelectorAll('a,button,[role=button]')];return {
@@ -46,7 +46,7 @@ try {
   const attempt = await evaluate(`(async()=>{const r=await fetch('/api/self-tests/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bank_id:Number(${JSON.stringify(bankId)}),counts:{'简答题':1}})});if(!r.ok)throw Error(await r.text());return r.json()})()`);
   const aid = attempt.id;
   const checks = [
-    ['/', `!!document.querySelector('.self-test-form')`],
+    ['/', `!!document.querySelector('.plan, .onboard')`],
     ['/wrong', `!!document.querySelector('h1') && document.querySelector('h1').textContent.includes('错题')`],
     ['/records', `!!document.querySelector('table') || document.body.innerText.includes('暂无练习记录')`],
     ['/history', `!!document.querySelector('table')`],
@@ -82,7 +82,7 @@ try {
   await wait(`document.body.innerText.includes('得分 0')`);
   assert.deepEqual((await snapshot()).adminLinks, []);
   // 公司考试板块已移除，后台接口继续保留。
-  await route('/', `!!document.querySelector('.self-test-form')`);
+  await route('/', `!!document.querySelector('.plan, .onboard')`);
   assert.equal(await evaluate(`document.querySelector('#company-exams')`), null);
   assert.equal(await evaluate(`document.body.innerText.includes('公司考试')`), false);
   assert.equal(await evaluate(`fetch('/api/exams/available').then(r=>r.status)`), 200);
@@ -138,14 +138,14 @@ try {
     await evaluate(`(()=>{for(const [key,value] of Object.entries({employee_no:${JSON.stringify(username)},password:'Practice@123',confirm_password:'Practice@123',captcha:${JSON.stringify(process.env.EXAM_BROWSER_CAPTCHA_ANSWER)}}))document.querySelector('[name='+key+']').value=value;document.querySelector('form').requestSubmit();return true})()`);
     await wait(`document.body.innerText.includes('注册成功')`);
     await evaluate(`(()=>{document.querySelector('[name=password]').value='Practice@123';document.querySelector('form').requestSubmit();return true})()`);
-    await wait(`!!document.querySelector('.self-test-form')`);
+    await wait(`!!document.querySelector('.plan, .onboard')`);
     assert.equal(await evaluate(`import('/static/state/session.js').then(m=>m.getUser().role)`), 'examinee');
     assert.deepEqual((await snapshot()).adminLinks, []);
     assert.equal(await evaluate(`fetch('/api/admin/users').then(r=>r.status)`), 403);
   }
   await route('/login', `!!document.querySelector('a[href="#/register"]')`);
   await login(process.env.EXAM_BROWSER_USER, process.env.EXAM_BROWSER_PASSWORD);
-  await evaluate(`document.querySelector('#user-info button').click()`);
+  await evaluate(`document.querySelector('#user-info button[aria-label="退出登录"]').click()`);
   assert.equal(await evaluate(`document.getElementById('main-nav').children.length`), 0);
   await wait(`!!document.querySelector('input[name=employee_no]')`);
   console.log(JSON.stringify({ result: 'PASS', measurements, forbidden, checks: '普通页面/直接hash/管理员菜单/降权/未ready/会话失败/公开注册验证码/退出' }, null, 2));

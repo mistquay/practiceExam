@@ -27,8 +27,14 @@ try {
   await fill('input[name=employee_no]',process.env.EXAM_BROWSER_USER);
   await fill('input[name=password]',process.env.EXAM_BROWSER_PASSWORD);
   await click('button[type=submit]');
+  await wait(`document.getElementById('main-nav')?.children.length > 0`);
+  // 自由组卷收在模拟考试页的「自定义组卷」里。
+  await command('goto',origin+'/#/mock');
+  await command('reload');
+  // 等模拟考试页渲染完成（开考按钮出现）再展开，避免展开的是刷新前的旧页面。
+  await wait(`!!document.querySelector('details.disclosure') && [...document.querySelectorAll('button')].some(b=>b.textContent.startsWith('开始考试'))`);
+  await evaluate(`(()=>{const d=document.querySelector('details.disclosure');d.open=true;d.dispatchEvent(new Event('toggle'));return true})()`);
   await wait(`!!document.querySelector('.self-test-form') && !document.querySelector('.self-test-form button[type=submit]').disabled`);
-  await evaluate(`(()=>{document.querySelector('.self-test-form').closest('details').open=true;return true})()`);
   for(const width of [1280,320,390]) {
     await command('viewport',String(width),'900',...(width<500?['--mobile']:[]));
     await select('领导人员');
@@ -43,7 +49,8 @@ try {
     assert.equal(m.width,width);assert(m.scroll<=width,JSON.stringify(m));assert.deepEqual(m.overflow,[]);
     measurements.push(m);
     await click('.self-test-form .tag-picker-trigger[aria-label="题目标签"]');
-    await fill(nums,200,3);
+    // 简答 100 题：总数 190 仍在 1~200 内，但超过领导人员可选的简答题数，应提示不足。
+    await fill(nums,100,3);
     await wait(`document.querySelector('.self-test-form button[type=submit]').disabled && document.querySelector('.self-test-form').innerText.includes('不足')`);
     await fill(nums,10,3);
     await select('专业管理人员');
