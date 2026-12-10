@@ -171,16 +171,20 @@ function renderChrome() {
     dirChip,
     h("span", { class: "user-name", title: `${name}（${user.employee_no || ""}）` },
       h("span", { class: "avatar", "aria-hidden": "true" }, name.slice(0, 1)), h("span", null, name)),
-    navToggle(),
-    h("button", {
-      type: "button",
-      class: "icon-btn",
-      title: "修改密码",
-      "aria-label": "修改密码",
-      onclick: () => openPasswordModal({ forced: !!getUser()?.must_change_password, onChanged: syncPasswordBanner }),
-    }, h("span", { class: "icon", "data-icon": "key" })),
-    h("button", { type: "button", class: "icon-btn", title: "退出登录", "aria-label": "退出登录", onclick: logout },
-      h("span", { class: "icon", "data-icon": "logout" }))
+    h(
+      "div",
+      { class: "user-actions" },
+      navToggle(),
+      h("button", {
+        type: "button",
+        class: "icon-btn",
+        title: "修改密码",
+        "aria-label": "修改密码",
+        onclick: () => openPasswordModal({ forced: !!getUser()?.must_change_password, onChanged: syncPasswordBanner }),
+      }, h("span", { class: "icon", "data-icon": "key" })),
+      h("button", { type: "button", class: "icon-btn", title: "退出登录", "aria-label": "退出登录", onclick: logout },
+        h("span", { class: "icon", "data-icon": "logout" }))
+    )
   );
 }
 
@@ -340,6 +344,18 @@ async function render() {
     } else if (typeof dispose === "function") dispose();
   } catch (err) {
     if (revision !== renderRevision) return;
+    // 后端发版后旧页面懒加载模块会 410 或出现导出错配：自动穿透 CDN 缓存刷新一次。
+    const msg = String(err && err.message ? err.message : err);
+    if (err instanceof TypeError || err instanceof SyntaxError || /imported module|export named|Loading module/i.test(msg)) {
+      try {
+        const mark = `${window.__APP_BUILD__ || "legacy"}:${path}`;
+        if (sessionStorage.getItem("app-chunk-reloaded") !== mark) {
+          sessionStorage.setItem("app-chunk-reloaded", mark);
+          location.replace(`${location.pathname}?_v=${Date.now()}${location.hash}`);
+          return;
+        }
+      } catch { /* 无法写存储时退回错误提示 */ }
+    }
     mount(root, view);
     mount(view, errorBox(err));
   }
@@ -382,5 +398,18 @@ onUnauthorized(() => {
   if (!parseHash().path.startsWith("/login")) navigate("/login");
 });
 
-window.addEventListener("hashchange", render);
-render();
+// 清理缓存穿透参数 ?_v=...，保持地址栏整洁
+if (location.search) {
+  const qs = new URLSearchParams(location.search);
+  if (qs.has("_v")) {
+    qs.delete("_v");
+    const rest = qs.toString();
+    history.replaceState(null, "", `${location.pathname}${rest ? `?${rest}` : ""}${location.hash}`);
+  }
+}
+
+if (!window.__APP_BOOTED__) {
+  window.__APP_BOOTED__ = true;
+  window.addEventListener("hashchange", render);
+  render();
+}

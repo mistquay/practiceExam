@@ -102,7 +102,23 @@ async function send(method, path, { query, body, form } = {}) {
   return resp;
 }
 
+function checkAppBuild(resp) {
+  if (typeof window === "undefined" || typeof location === "undefined") return;
+  const serverBuild = resp && resp.headers && resp.headers.get("X-App-Build");
+  if (!serverBuild) return;
+  const clientBuild = window.__APP_BUILD__;
+  if (clientBuild === serverBuild) return;
+  // 后端已发版但当前页仍来自旧缓存（如 CDN 缓存了 HTML）：带全新查询串穿透缓存自动重载一次。
+  try {
+    if (sessionStorage.getItem("app-build-reloaded") === serverBuild) return;
+    sessionStorage.setItem("app-build-reloaded", serverBuild);
+  } catch { /* 无存储时继续刷新 */ }
+  const url = `${location.pathname}?_v=${encodeURIComponent(serverBuild)}${location.hash}`;
+  location.replace(url);
+}
+
 async function handle(resp, method, path) {
+  checkAppBuild(resp);
   const data = await parseBody(resp);
   if (!resp.ok) {
     if (resp.status === 401 && unauthorizedHandler && !path.startsWith("/api/auth/login")) {

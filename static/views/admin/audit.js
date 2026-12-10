@@ -65,7 +65,7 @@ export async function render(view) {
       h("h2", { class: "card-title" }, "操作审计日志"),
       h(
         "form",
-        { class: "row-inline", onsubmit: (e) => (e.preventDefault(), resetAndLoad()) },
+        { class: "filter-bar", onsubmit: (e) => (e.preventDefault(), resetAndLoad()) },
         keyword,
         actionSelect,
         h("button", { type: "submit", class: "btn btn-outline" }, "查询")

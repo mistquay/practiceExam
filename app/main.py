@@ -10,11 +10,18 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.config import STATIC_DIR
 from app.routers import admin, auth, banks, catalog, exams, practice, records, reports, self_tests
+from app.services.assets import (
+    BUILD_ID,
+    IMMUTABLE_HEADERS,
+    INDEX_HTML_BYTES,
+    NO_CACHE_HEADERS,
+    resolve_static_file,
+)
 from app.services.bootstrap import bootstrap
 from app.services.db import close_pool
 from app.services.registration import cleanup_loop
@@ -46,18 +53,24 @@ async def api_error_handler(_request: Request, exc: ApiError):
 
 @app.middleware("http")
 async def server_time_and_answer_guard(request: Request, call_next):
-    """① 下发 Server-Now（Date 由 ASGI 服务器提供）② 对 /api/exams/* 响应字节做黑名单扫描。"""
+    """① 下发 Server-Now 与 X-App-Build ② 统一 CDN 防缓存头 ③ 对 /api/exams/* 响应字节做黑名单扫描。"""
     response = await call_next(request)
     response.headers["Server-Now"] = now_iso()
 
     path = request.url.path
     if not path.startswith("/api/"):
-        # 字体文件不变，给予长缓存；无构建链 ESM 与样式维持按 ETag 快速验证，避免混用新旧模块。
-        if path.startswith("/static/fonts/"):
-            response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+        if path.startswith(f"/static/v/{BUILD_ID}/") or path.startswith("/static/fonts/"):
+            for k, v in IMMUTABLE_HEADERS.items():
+                response.headers.setdefault(k, v)
         else:
-            response.headers.setdefault("Cache-Control", "no-cache")
+            for k, v in NO_CACHE_HEADERS.items():
+                response.headers.setdefault(k, v)
         return response
+
+    response.headers["X-App-Build"] = BUILD_ID
+    for k, v in NO_CACHE_HEADERS.items():
+        response.headers.setdefault(k, v)
+
     if not (path == "/api/exams" or path.startswith("/api/exams/")):
         return response
 
@@ -73,7 +86,7 @@ async def server_time_and_answer_guard(request: Request, call_next):
         return JSONResponse(
             status_code=500,
             content={"detail": "考试接口响应含判分依据，已阻断下发"},
-            headers={"Server-Now": now_iso()},
+            headers={"Server-Now": now_iso(), "X-App-Build": BUILD_ID, **NO_CACHE_HEADERS},
         )
     headers = {
         k: v for k, v in response.headers.items()
@@ -87,6 +100,23 @@ async def server_time_and_answer_guard(request: Request, call_next):
 app.add_middleware(GZipMiddleware, minimum_size=512)
 
 
+@app.get("/", include_in_schema=False)
+@app.get("/index.html", include_in_schema=False)
+def serve_index():
+    return Response(content=INDEX_HTML_BYTES, media_type="text/html; charset=utf-8", headers=NO_CACHE_HEADERS)
+
+
+@app.get("/static/v/{build_id}/{asset_path:path}", include_in_schema=False)
+def serve_versioned_static(build_id: str, asset_path: str):
+    if build_id != BUILD_ID:
+        # 旧版本资源返回 410，阻止旧页面动态加载到新版本文件导致模块错配，并触发前端自动刷新。
+        return Response(status_code=410, content="Asset version expired", headers=NO_CACHE_HEADERS)
+    target = resolve_static_file(asset_path)
+    if target is None:
+        return Response(status_code=404, content="Not Found", headers=NO_CACHE_HEADERS)
+    return FileResponse(target, headers=IMMUTABLE_HEADERS)
+
+
 app.include_router(auth.router)
 app.include_router(banks.router)
 app.include_router(catalog.router)
@@ -97,6 +127,6 @@ app.include_router(self_tests.router)
 app.include_router(admin.router)
 app.include_router(reports.router)
 
-# 静态资源最后挂载，/api/* 由上面的路由优先匹配
+# 兼容旧路径与直连静态文件访问；/ 与 /index.html 及 /static/v/{BUILD_ID}/* 已由上方显式路由优先接管
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static-assets")
 app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")

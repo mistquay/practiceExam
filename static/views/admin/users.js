@@ -369,23 +369,23 @@ export async function render(view) {
           h("div", { class: "detail-section" },
             h("h3", null, "账号状态"),
             h("div", { class: "detail-grid" },
-              h("div", null, h("small", { class: "hint" }, "状态"), h("div", null, u.deleted_at ? "已软删除" : u.active ? "正常" : "已停用")),
-              h("div", null, h("small", { class: "hint" }, "密码状态"), h("div", null, u.must_change_password ? "待修改初始/临时密码" : "已设个人密码")),
-              h("div", null, h("small", { class: "hint" }, "创建时间"), h("div", null, fmtDateTime(u.created_at))),
-              h("div", null, h("small", { class: "hint" }, "最近更新"), h("div", null, fmtDateTime(u.updated_at))),
-              h("div", null, h("small", { class: "hint" }, "学习方向"),
+              h("div", { class: "detail-item" }, h("small", { class: "hint" }, "状态"), h("div", null, u.deleted_at ? "已软删除" : u.active ? "正常" : "已停用")),
+              h("div", { class: "detail-item" }, h("small", { class: "hint" }, "密码状态"), h("div", null, u.must_change_password ? "待修改初始/临时密码" : "已设个人密码")),
+              h("div", { class: "detail-item" }, h("small", { class: "hint" }, "创建时间"), h("div", null, fmtDateTime(u.created_at))),
+              h("div", { class: "detail-item" }, h("small", { class: "hint" }, "最近更新"), h("div", null, fmtDateTime(u.updated_at))),
+              h("div", { class: "detail-item" }, h("small", { class: "hint" }, "学习方向"),
                 h("div", null, prof ? `${prof.person_category}${prof.specialty_name ? ` · ${prof.specialty_name}` : ""}` : "未设置"))
             )
           ),
           h("div", { class: "detail-section" },
             h("h3", null, "学习与考试概况"),
             h("div", { class: "detail-grid" },
-              h("div", null, h("small", { class: "hint" }, "累计练习次数"), h("strong", { class: "num" }, String(st.total_answers))),
-              h("div", null, h("small", { class: "hint" }, "已练去重题数"), h("strong", { class: "num" }, String(st.unique_questions))),
-              h("div", null, h("small", { class: "hint" }, "最近正确率"), h("strong", { class: "num" }, st.accuracy == null ? "—" : `${st.accuracy}%`)),
-              h("div", null, h("small", { class: "hint" }, "错题本"), h("strong", { class: "num" }, `${st.wrong_book} 题`)),
-              h("div", null, h("small", { class: "hint" }, "考试次数"), h("strong", { class: "num" }, `${st.total_attempts} 次（通过 ${st.passed_attempts}）`)),
-              h("div", null, h("small", { class: "hint" }, "最近练习"), h("div", null, fmtDateTime(st.last_practice_at)))
+              h("div", { class: "detail-item" }, h("small", { class: "hint" }, "累计练习次数"), h("strong", { class: "num" }, String(st.total_answers))),
+              h("div", { class: "detail-item" }, h("small", { class: "hint" }, "已练去重题数"), h("strong", { class: "num" }, String(st.unique_questions))),
+              h("div", { class: "detail-item" }, h("small", { class: "hint" }, "最近正确率"), h("strong", { class: "num" }, st.accuracy == null ? "—" : `${st.accuracy}%`)),
+              h("div", { class: "detail-item" }, h("small", { class: "hint" }, "错题本"), h("strong", { class: "num" }, `${st.wrong_book} 题`)),
+              h("div", { class: "detail-item" }, h("small", { class: "hint" }, "考试次数"), h("strong", { class: "num" }, `${st.total_attempts} 次（通过 ${st.passed_attempts}）`)),
+              h("div", { class: "detail-item" }, h("small", { class: "hint" }, "最近练习"), h("div", null, fmtDateTime(st.last_practice_at)))
             )
           ),
           recent.length
@@ -487,7 +487,7 @@ export async function render(view) {
       nodes.push(h("span", { class: "badge badge-ok" }, "正常"));
     }
     if (!u.deleted_at && u.active !== false && u.active_sessions > 0) {
-      nodes.push(h("span", { class: "badge", title: `${u.active_sessions} 个活跃会话` }, `在线 ${u.active_sessions}`));
+      nodes.push(h("span", { class: "badge badge-online", title: `${u.active_sessions} 个活跃会话` }, `在线 ${u.active_sessions}`));
     }
     if (!u.deleted_at && u.must_change_password) {
       nodes.push(h("span", { class: "badge badge-warn", title: "尚未使用个人密码" }, "待改密"));
@@ -524,7 +524,7 @@ export async function render(view) {
         listBox,
         dataTable(
           [
-            { title: "用户名", key: "employee_no" },
+            { title: "用户名", render: (u) => h("span", { class: "user-no" }, u.employee_no) },
             { title: "姓名", key: "name" },
             { title: "单位/班组", render: (u) => u.team || "—" },
             { title: "角色", render: (u) => (u.role === "admin" ? "管理员" : "考生") },
@@ -556,7 +556,7 @@ export async function render(view) {
                   }, u.active === false ? "启用" : "停用"),
                   h("button", {
                     type: "button",
-                    class: "btn btn-ghost btn-sm",
+                    class: "btn btn-ghost btn-ghost-danger btn-sm",
                     disabled: isSelf,
                     title: isSelf ? "不能删除当前登录账号" : "软删除（保留历史成绩，可恢复）",
                     onclick: () => onSoftDelete(u),
@@ -638,7 +638,7 @@ export async function render(view) {
       statsBox,
       h(
         "form",
-        { class: "row-inline", onsubmit: (e) => (e.preventDefault(), applyFiltersFromControls()) },
+        { class: "filter-bar", onsubmit: (e) => (e.preventDefault(), applyFiltersFromControls()) },
         keyword,
         roleFilter,
         statusFilter,
