@@ -3,6 +3,7 @@
 import { post, requestWithMeta } from "../api/http.js";
 import { getDimension } from "../api/banks.js";
 import { loadProfile, profileLabel } from "../state/profile.js";
+import { invalidateCache } from "../state/cache.js";
 import { scopeParams, myScope } from "../components/scope.js";
 import { TYPES } from "../components/self-test-counts.js";
 import { renderSelfTestPicker } from "./self-test-picker.js";
@@ -65,6 +66,7 @@ export async function render(view, { navigate, query }) {
     try {
       const { data: res } = await requestWithMeta("POST", "/api/self-tests/start",
         { body: { ...scopeParams(scope), counts, duration_min: DURATION } });
+      invalidateCache("overview:");
       navigate(`/exam/${res.attempt_id}`);
     } catch (err) { toastError(err); start.disabled = false; }
   }

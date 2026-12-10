@@ -3,7 +3,8 @@
 import { getCatalog } from "../api/catalog.js";
 import { fetchPracticeFilters } from "../api/practice.js";
 import { getDimension } from "../api/banks.js";
-import { loadProfile, profileLabel, specialtyName } from "../state/profile.js";
+import { loadProfile, cachedProfile, profileLabel, specialtyName } from "../state/profile.js";
+import { peekCache } from "../state/cache.js";
 import { createSubjectDrawer } from "../components/subject-drawer.js";
 import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
 import { scopeParams, myScope, practicePath, mockPath } from "../components/scope.js";
@@ -13,7 +14,8 @@ import { h, mount, loading, errorBox } from "../components/dom.js";
 const CATEGORY_ORDER = ["方针与法规", "公司制度", "年度部署", "事故警示", "专业安规"];
 
 export async function render(view, { navigate }) {
-  mount(view, loading("正在加载题库…"));
+  const warm = cachedProfile();
+  if (!(warm && peekCache(`catalog:${warm.bank_id}`, 15000))) mount(view, loading("正在加载题库…"));
   let data, catalog;
   try {
     data = await loadProfile();
@@ -42,8 +44,12 @@ export async function render(view, { navigate }) {
     onStart: (s, opts) => navigate(practicePath({ bankId, subjectIds: [s.id] }, opts)),
     onToggleSelect: (s) => { selected.has(s.id) ? selected.delete(s.id) : selected.add(s.id); drawRows(); drawDock(); },
   });
+  let searchTimer = null;
   const search = h("input", { class: "input", type: "search", id: "bank-search", placeholder: "搜文件名或编号，如：两票、30-4",
-    oninput: () => { state.q = search.value.trim(); drawRows(); } });
+    oninput: () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { state.q = search.value.trim(); drawRows(); }, 80);
+    } });
   const tabs = h("div", { class: "seg", role: "group", "aria-label": "题库文件范围" },
     [["mine", `我的考试范围 ${mine.length}`], ["other", `其他题库文件 ${other.length}`]].map(([key, label]) =>
       h("button", { type: "button", "aria-pressed": String(key === state.tab), disabled: key === "mine" && !scope,
@@ -139,12 +145,15 @@ export async function render(view, { navigate }) {
   }
 
   function protectedRows() {
-    const cnt = h("span", { class: "num" }, "…");
-    const btn = h("button", { type: "button", class: "btn btn-ghost btn-sm", disabled: true,
+    const pre = catalog.quick_counts ? catalog.quick_counts.protected : null;
+    const cnt = h("span", { class: "num" }, pre != null ? String(pre) : "…");
+    const btn = h("button", { type: "button", class: "btn btn-ghost btn-sm", disabled: pre == null ? true : pre === 0,
       onclick: () => navigate(practicePath(scope, { tags: ["protected"], order: "random", count: 20 })) }, "只练保命题");
-    fetchPracticeFilters({ ...scopeParams(scope), tags: ["protected"] })
-      .then((res) => { cnt.textContent = res.total; btn.disabled = res.total === 0; })
-      .catch(() => { cnt.textContent = "—"; });
+    if (pre == null) {
+      fetchPracticeFilters({ ...scopeParams(scope), facets: false, tags: ["protected"] })
+        .then((res) => { cnt.textContent = res.total; btn.disabled = res.total === 0; })
+        .catch(() => { cnt.textContent = "—"; });
+    }
     return [
       h("tr", { class: "grp" }, h("td", { colspan: 7 }, "专项（不另计题量）")),
       h("tr", null, h("td", null), h("td", null), h("td", { colspan: 3 }, h("span", { class: "nm" }, "保命题"), " · 本范围内 ", cnt, " 题"),
@@ -158,6 +167,7 @@ export async function render(view, { navigate }) {
   }
 
   let dockRequest = 0;
+  let dockTimer = null;
   async function drawDock() {
     const show = selected.size > 0;
     dock.classList.toggle("show", show);
@@ -166,11 +176,14 @@ export async function render(view, { navigate }) {
     if (!show) return;
     dockTitle.textContent = `已选 ${selected.size} 个文件`;
     dockNames.textContent = [...selected].map((id) => byId.get(id).name).join("、");
+    clearTimeout(dockTimer);
     const id = ++dockRequest;
-    try {
-      const res = await fetchPracticeFilters(scopeParams(selScope()));
-      if (id === dockRequest) dockTitle.textContent = `已选 ${selected.size} 个文件 · ${res.total} 道题`;
-    } catch { /* 题数只是提示 */ }
+    dockTimer = setTimeout(async () => {
+      try {
+        const res = await fetchPracticeFilters({ ...scopeParams(selScope()), facets: false });
+        if (id === dockRequest) dockTitle.textContent = `已选 ${selected.size} 个文件 · ${res.total} 道题`;
+      } catch { /* 题数只是提示 */ }
+    }, 120);
   }
 
   /* ---------- 高级筛选（原自由选题） ---------- */
@@ -185,5 +198,5 @@ export async function render(view, { navigate }) {
     catch (err) { mount(box, errorBox(err)); advancedLoaded = false; }
   }
 
-  return () => { drawer.close(); overlays.forEach((el) => el.remove()); };
+  return () => { clearTimeout(searchTimer); clearTimeout(dockTimer); drawer.close(); overlays.forEach((el) => el.remove()); };
 }

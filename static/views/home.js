@@ -3,7 +3,8 @@
 import { getCatalog, getOverview } from "../api/catalog.js";
 import { fetchPracticeFilters } from "../api/practice.js";
 import { listMyExams } from "../api/exam.js";
-import { loadProfile, profileLabel } from "../state/profile.js";
+import { loadProfile, cachedProfile, profileLabel } from "../state/profile.js";
+import { peekCache } from "../state/cache.js";
 import { loadPracticeDraft, clearPracticeDraft } from "../state/practice-draft.js";
 import { getUser } from "../state/session.js";
 import { renderOnboard } from "../components/onboard.js";
@@ -12,7 +13,11 @@ import { subjectProgress, progressState, STATE_TEXT } from "../components/progre
 import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
 
 export async function render(view, { navigate, query }) {
-  mount(view, loading());
+  const cached = cachedProfile();
+  const hasWarmData = !!(cached?.profile
+    && peekCache(`catalog:${cached.bank_id}`, 15000)
+    && peekCache(`overview:${cached.bank_id}`, 15000));
+  if (!hasWarmData) mount(view, loading());
   let data;
   try { data = await loadProfile(); }
   catch (err) { mount(view, errorBox(err)); return; }
@@ -41,7 +46,7 @@ export async function render(view, { navigate, query }) {
   const quickCounts = {};
 
   const banner = h("div");
-  showExamBanner(banner, navigate);
+  showExamBanner(banner, navigate, overview.ongoing_exams);
 
   mount(view,
     banner,
@@ -235,10 +240,20 @@ export async function render(view, { navigate, query }) {
   }
 
   async function fillQuickCounts() {
+    // 优先直接使用 /api/catalog 已返回的 quick_counts，省去 3 次全库 /api/practice/filters 往返。
+    if (catalog.quick_counts) {
+      for (const key of ["wrong", "protected", "unpracticed"]) {
+        const { el, btn } = quickCounts[key];
+        const total = catalog.quick_counts[key];
+        el.textContent = total;
+        btn.disabled = total === 0;
+      }
+      return;
+    }
     await Promise.all(["wrong", "protected", "unpracticed"].map(async (key) => {
       const { el, btn, opts } = quickCounts[key];
       try {
-        const res = await fetchPracticeFilters({ ...scopeParams(scope), source: opts.source || "all", tags: opts.tags || [] });
+        const res = await fetchPracticeFilters({ ...scopeParams(scope), facets: false, source: opts.source || "all", tags: opts.tags || [] });
         el.textContent = res.total;
         btn.disabled = res.total === 0;
       } catch { el.textContent = "—"; }
@@ -312,9 +327,11 @@ function svg(tag, attrs, ...children) {
   return el;
 }
 
-async function showExamBanner(box, navigate) {
+async function showExamBanner(box, navigate, preloaded) {
   try {
-    const ongoing = (await listMyExams()).filter((e) => e.status === "in_progress");
+    const ongoing = Array.isArray(preloaded)
+      ? preloaded
+      : (await listMyExams()).filter((e) => e.status === "in_progress");
     mount(box, ongoing.map((e) => h("div", { class: "alert alert-warning row-between" },
       h("span", null, `你有未交卷的考试「${e.name || e.template_name || e.id}」，截止 ${fmtDateTime(e.deadline_at)}`),
       h("button", { class: "btn btn-primary btn-sm", onclick: () => navigate(`/exam/${e.id}`) }, "继续作答"))));

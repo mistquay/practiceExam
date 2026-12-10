@@ -6,10 +6,48 @@ import { loadPracticeDraft, savePracticeDraft, clearPracticeDraft } from "../sta
 import { getUser } from "../state/session.js";
 import { h, mount, loading, errorBox, empty } from "../components/dom.js";
 import { renderQuestionCard, readChoice, lockCard, markCard, kindOf } from "../components/question-card.js";
-import { renderNav } from "../components/question-nav.js";
+import { renderNav, updateNavItem } from "../components/question-nav.js";
 import { toastError } from "../components/toast.js";
 
-const AUTO_NEXT_MS = 600;
+const AUTO_NEXT_MS = 380;
+const PLACEHOLDERS = new Set(["\\", "/", "-", "—", "无"]);
+
+function normAnswer(raw) {
+  const text = raw == null ? "" : String(raw).trim();
+  if (!text || PLACEHOLDERS.has(text)) return "";
+  return text.replace(/[\s,，、;；]+/g, "").toUpperCase();
+}
+
+/** 练习端本地即时预判（口径与 app/rules/scoring.py 一致），后端仍异步落库并对账。 */
+function localOutcome(question, choice) {
+  const kind = kindOf(question);
+  if (kind === "text") {
+    return {
+      stable_id: question.stable_id,
+      is_correct: null,
+      graded_result: "pending",
+      correct_answer: question.answer,
+      answer: question.answer,
+      analysis: question.analysis,
+      basis: question.basis,
+    };
+  }
+  const expected = normAnswer(question.answer);
+  const given = normAnswer(choice);
+  if (!expected) return null; // 题库无答案时交由服务端判分
+  const eSet = new Set(expected);
+  const gSet = new Set(given);
+  const ok = !!given && eSet.size === gSet.size && [...eSet].every((c) => gSet.has(c));
+  return {
+    stable_id: question.stable_id,
+    is_correct: ok,
+    graded_result: ok ? "right" : "wrong",
+    correct_answer: question.answer,
+    answer: question.answer,
+    analysis: question.analysis,
+    basis: question.basis,
+  };
+}
 
 export async function render(view, { query, navigate }) {
   const saved = query.has("resume") ? loadPracticeDraft() : null;
@@ -220,6 +258,11 @@ function createSession(view, { bankId, questions, navigate, saved }) {
     draw();
   }
 
+  function refreshHeader() {
+    const s = stats();
+    progressEl.textContent = `第 ${index + 1} / ${questions.length} 题 · 已答 ${s.done} · 答对 ${s.right} / ${s.graded}`;
+  }
+
   async function submit() {
     if (busy || results[index]) return;
     const question = questions[index];
@@ -229,9 +272,53 @@ function createSession(view, { bankId, questions, navigate, saved }) {
       toastError("请先作答再提交");
       return;
     }
+    const at = index;
+    const optimistic = localOutcome(question, choice);
+    if (optimistic) {
+      // 乐观即时反馈：0ms 显示对错与解析，不阻塞切题；后台异步入库并在失败时回滚提示。
+      results[at] = { choice, outcome: optimistic };
+      choices[question.stable_id] = choice;
+      lockCard(card);
+      markCard(card, optimistic.is_correct === true ? "right" : optimistic.is_correct === false ? "wrong" : null);
+      const feedback = card.querySelector(".question-feedback");
+      feedback.tabIndex = -1;
+      mount(feedback, feedbackNodes(question, optimistic, choice));
+      submitBtn.disabled = true;
+      revealBtn.disabled = true;
+      refreshHeader();
+      updateNavItem(navEl, at, navStatus(at));
+      persist();
+      if (!disposed && optimistic.is_correct === true && at < questions.length - 1) {
+        autoNextTimer = setTimeout(() => {
+          if (index === at) go(at + 1);
+        }, AUTO_NEXT_MS);
+      }
+      submitPractice({ bankId, stableId: question.stable_id, userAnswer: choice })
+        .then((serverOutcome) => {
+          if (disposed) return;
+          const prev = results[at]?.outcome;
+          results[at] = { choice, outcome: serverOutcome };
+          persist();
+          if (prev && prev.is_correct !== serverOutcome.is_correct) {
+            refreshHeader();
+            updateNavItem(navEl, at, navStatus(at));
+            if (index === at) draw();
+          }
+        })
+        .catch((err) => {
+          if (disposed) return;
+          results[at] = null;
+          clearTimeout(autoNextTimer);
+          persist();
+          refreshHeader();
+          updateNavItem(navEl, at, navStatus(at));
+          if (index === at) draw();
+          toastError(err);
+        });
+      return;
+    }
     busy = true;
     lockCard(card);
-    const at = index;
     try {
       const outcome = await submitPractice({ bankId, stableId: question.stable_id, userAnswer: choice });
       results[at] = { choice, outcome };

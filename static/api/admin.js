@@ -1,5 +1,5 @@
 // 管理员接口
-import { request, get, post, patch, listOf, download } from "./http.js";
+import { request, get, post, patch, del, listOf, download } from "./http.js";
 
 // 用户
 export function importUsers(file) {
@@ -10,8 +10,19 @@ export function importUsers(file) {
 export async function listUsers(q) {
   return listOf(await get("/api/admin/users", { q }), "users");
 }
+export const listUsersPage = (params) => get("/api/admin/users", params);
+export const createUser = (payload) => post("/api/admin/users", payload);
+export const updateUser = (userId, payload) => patch(`/api/admin/users/${userId}`, payload);
 export const resetPassword = (userId) => post(`/api/admin/users/${userId}/reset-password`);
 export const setUserActive = (userId, active) => patch(`/api/admin/users/${userId}`, { active });
+export const softDeleteUser = (userId) => del(`/api/admin/users/${userId}`);
+export const restoreUser = (userId) => post(`/api/admin/users/${userId}/restore`);
+export const getUserDetail = (userId) => get(`/api/admin/users/${userId}/detail`);
+export const revokeUserSessions = (userId) => post(`/api/admin/users/${userId}/revoke-sessions`);
+export const exportUsers = (params) => download("/api/admin/users/export", params, "用户列表.csv");
+
+// 操作审计
+export const listAudit = (params) => get("/api/admin/audit", params);
 
 // 题库版本
 export async function listBankVersions() {

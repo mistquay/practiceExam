@@ -1,5 +1,7 @@
 // 题库版本发布
 import { listBankVersions, publishBank, previewBank, confirmBankImport, exportBank, bankImportOptions } from "../../api/admin.js";
+import { clearCache } from "../../state/cache.js";
+import { clearProfile } from "../../state/profile.js";
 import { h, mount, loading, errorBox, fmtDateTime } from "../../components/dom.js";
 import { dataTable } from "../../components/table.js";
 import { toast, toastError } from "../../components/toast.js";
@@ -17,6 +19,8 @@ export async function render(view) {
     if (!window.confirm(`发布「${bank.name || bank.code}」？当前题库将归档，之后练习使用此版本。`)) return;
     try {
       await publishBank(bank.id);
+      clearCache();
+      clearProfile();
       toast("已发布", "success");
       load();
     } catch (err) {

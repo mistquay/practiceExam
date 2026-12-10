@@ -1,5 +1,6 @@
 // 练习接口（练习专用 DTO：可含参考答案与解析，与考试接口完全隔离）
 import { get, post, listOf } from "./http.js";
+import { invalidateCache } from "../state/cache.js";
 
 /**
  * @param {object} p bankId / personCategory / specialtyCode / qtypes / count / order / source（兼容 qtype）
@@ -26,5 +27,9 @@ export async function fetchPracticeQuestions(p) {
 export const fetchPracticeFilters = (params) => get("/api/practice/filters", params);
 
 /** 服务端判分并写入练习记录 / 错题本。 */
-export const submitPractice = ({ bankId, stableId, userAnswer }) =>
-  post("/api/practice/submit", { bank_id: bankId, stable_id: stableId, user_answer: userAnswer });
+export const submitPractice = async ({ bankId, stableId, userAnswer }) => {
+  const res = await post("/api/practice/submit", { bank_id: bankId, stable_id: stableId, user_answer: userAnswer });
+  invalidateCache("catalog:");
+  invalidateCache("overview:");
+  return res;
+};

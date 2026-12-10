@@ -4,9 +4,10 @@
 import { renderSelfReview } from "./self-test-review.js";
 import { getAttempt, submitExam } from "../api/exam.js";
 import { loadDraft, saveDraft, clearDraft } from "../state/exam-draft.js";
+import { invalidateCache } from "../state/cache.js";
 import { h, mount, loading, errorBox, empty, scrollToEl } from "../components/dom.js";
 import { renderQuestionCard, readChoice, lockCard, markCard } from "../components/question-card.js";
-import { renderNav } from "../components/question-nav.js";
+import { renderNav, updateNavItem } from "../components/question-nav.js";
 import { createCountdown, fmtRemaining } from "../components/countdown.js";
 import { toast, toastError } from "../components/toast.js";
 
@@ -71,18 +72,43 @@ function runPaper(view, attemptId, attempt) {
   );
   mount(paperEl, cards);
 
+  let filled = questions.reduce((acc, q) => acc + (choices[q.stable_id] ? 1 : 0), 0);
+  let draftTimer = null;
+  function flushDraft() {
+    if (draftTimer !== null) {
+      clearTimeout(draftTimer);
+      draftTimer = null;
+      if (!finished) saveDraft(attemptId, choices);
+    }
+  }
+  function scheduleDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      draftTimer = null;
+      if (!finished) saveDraft(attemptId, choices);
+    }, 150);
+  }
+
   function onChoice(i) {
-    choices[questions[i].stable_id] = readChoice(cards[i]);
-    saveDraft(attemptId, choices);
-    refreshNav();
+    const sid = questions[i].stable_id;
+    const had = !!choices[sid];
+    const next = readChoice(cards[i]);
+    choices[sid] = next;
+    const has = !!next;
+    if (had !== has) {
+      filled += has ? 1 : -1;
+      countEl.textContent = `已作答 ${filled} / ${questions.length}`;
+      updateNavItem(navEl, i, has ? "done" : "");
+    }
+    scheduleDraft();
   }
 
   function filledCount() {
-    return questions.filter((q) => choices[q.stable_id]).length;
+    return filled;
   }
 
   function refreshNav() {
-    countEl.textContent = `已作答 ${filledCount()} / ${questions.length}`;
+    countEl.textContent = `已作答 ${filled} / ${questions.length}`;
     renderNav(navEl, questions.length, {
       statusOf: (i) => (choices[questions[i].stable_id] ? "done" : ""),
       onPick: (i) => {
@@ -126,6 +152,7 @@ function runPaper(view, attemptId, attempt) {
       if (!window.confirm(`${tip}确定交卷吗？交卷后不能修改。`)) return;
     }
     submitting = true;
+    flushDraft();
     submitBtn.disabled = true;
     cards.forEach(lockCard);
     const responses = questions.map((q) => ({ stable_id: q.stable_id, choice: choices[q.stable_id] || "" }));
@@ -162,14 +189,19 @@ function runPaper(view, attemptId, attempt) {
 
   function finish(result) {
     finished = true;
+    clearTimeout(draftTimer);
+    draftTimer = null;
     countdown.stop();
     clearDraft(attemptId);
+    invalidateCache("overview:");
+    invalidateCache("catalog:");
     detach();
     renderResult(view, result, questions, choices);
   }
 
   const onVisible = () => resync();
   const onBeforeUnload = (e) => {
+    flushDraft();
     if (!finished) e.preventDefault();
   };
   function detach() {
@@ -189,6 +221,7 @@ function runPaper(view, attemptId, attempt) {
   }
 
   return () => {
+    flushDraft();
     countdown.stop();
     detach();
   };

@@ -7,6 +7,7 @@ const TABS = [
   { key: "templates", title: "试卷模板", load: () => import("./templates.js") },
   { key: "batches", title: "场次与成绩导出", load: () => import("./batches.js") },
   { key: "grading", title: "人工阅卷", load: () => import("./grading.js") },
+  { key: "audit", title: "操作审计", load: () => import("./audit.js") },
 ];
 
 export async function render(view, ctx) {

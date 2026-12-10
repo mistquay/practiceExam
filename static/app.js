@@ -1,12 +1,14 @@
 // 入口：hash 路由 + 会话守卫。视图按需动态加载（原生 ESM，无构建链）。
 import { onUnauthorized } from "./api/http.js";
 import * as authApi from "./api/auth.js";
-import { loadSession, clearSession, getUser } from "./state/session.js";
+import { loadSession, revalidateSession, clearSession, getUser, sessionAgeMs } from "./state/session.js";
 import { canAccess } from "./route-access.js";
 import { resetSelection } from "./state/selection.js";
 import { clearAllDrafts } from "./state/exam-draft.js";
 import { loadProfile, clearProfile, onProfileChange, profileLabel } from "./state/profile.js";
+import { clearCache } from "./state/cache.js";
 import { h, mount, errorBox, loading } from "./components/dom.js";
+import { openPasswordModal, closePasswordModal } from "./components/password-modal.js";
 import { toastError } from "./components/toast.js";
 
 const routes = [
@@ -27,10 +29,56 @@ const routes = [
 const root = document.getElementById("app");
 const navEl = document.getElementById("main-nav");
 const userEl = document.getElementById("user-info");
+const pwdBanner = h("div", { class: "pwd-banner", hidden: true });
+root.parentNode.insertBefore(pwdBanner, root);
+
+function syncPasswordBanner() {
+  const user = getUser();
+  if (!user || !user.must_change_password) {
+    pwdBanner.hidden = true;
+    mount(pwdBanner);
+    return;
+  }
+  pwdBanner.hidden = false;
+  mount(
+    pwdBanner,
+    h(
+      "div",
+      { class: "alert alert-warning row-between", role: "status" },
+      h("span", null, "你当前使用的是初始或临时密码，为保障账号安全请尽快修改密码。"),
+      h("button", {
+        type: "button",
+        class: "btn btn-primary btn-sm",
+        onclick: () => openPasswordModal({ forced: true, onChanged: syncPasswordBanner }),
+      }, "立即修改密码")
+    )
+  );
+}
 
 let cleanup = null;
 let sessionReady = false;
 let renderRevision = 0;
+let chromeUserKey = "";
+let prefetched = false;
+const SESSION_REVALIDATE_MS = 30000;
+
+const LEARNER_PREFETCH = [
+  () => import("./views/home.js"),
+  () => import("./views/bank.js"),
+  () => import("./views/mock.js"),
+  () => import("./views/practice.js"),
+  () => import("./views/wrong-book.js"),
+];
+
+function schedulePrefetch() {
+  if (prefetched) return;
+  prefetched = true;
+  const run = () => {
+    LEARNER_PREFETCH.forEach((fn) => fn().catch(() => {}));
+  };
+  if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 1500 });
+  else setTimeout(run, 400);
+}
 
 export function navigate(path) {
   if (location.hash === `#${path}`) render();
@@ -71,6 +119,7 @@ async function ensureSession() {
       resetSelection();
       clearAllDrafts();
       clearProfile();
+      clearCache();
     }
     sessionReady = true;
   } catch (err) {
@@ -80,14 +129,34 @@ async function ensureSession() {
   return true;
 }
 
+function syncNavActive(path) {
+  navEl.querySelectorAll("a[href]").forEach((a) => {
+    const href = (a.getAttribute("href") || "").replace(/^#/, "");
+    const active = href === "/" ? path === "/" : path.startsWith(href);
+    a.classList.toggle("active", active);
+    if (active) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+}
+
 function renderChrome() {
   const user = getUser();
   if (!user) {
+    chromeUserKey = "";
     mount(navEl);
     mount(userEl);
+    syncPasswordBanner();
     return;
   }
   const { path } = parseHash();
+  const key = `${user.id}:${user.role}:${user.name || ""}:${user.employee_no || ""}`;
+  syncPasswordBanner();
+  if (chromeUserKey === key && navEl.children.length > 0 && userEl.children.length > 0) {
+    // 同一账号切页仅增量更新导航高亮，不卸载重建顶栏 DOM（零闪烁）。
+    syncNavActive(path);
+    return;
+  }
+  chromeUserKey = key;
   mount(
     navEl,
     NAV_LINKS.filter(([href]) => canAccess(match(href)?.route, user)).map(([href, text, icon]) => {
@@ -103,6 +172,13 @@ function renderChrome() {
     h("span", { class: "user-name", title: `${name}（${user.employee_no || ""}）` },
       h("span", { class: "avatar", "aria-hidden": "true" }, name.slice(0, 1)), h("span", null, name)),
     navToggle(),
+    h("button", {
+      type: "button",
+      class: "icon-btn",
+      title: "修改密码",
+      "aria-label": "修改密码",
+      onclick: () => openPasswordModal({ forced: !!getUser()?.must_change_password, onChanged: syncPasswordBanner }),
+    }, h("span", { class: "icon", "data-icon": "key" })),
     h("button", { type: "button", class: "icon-btn", title: "退出登录", "aria-label": "退出登录", onclick: logout },
       h("span", { class: "icon", "data-icon": "logout" }))
   );
@@ -170,22 +246,22 @@ async function logout() {
 
 function resetLocalState() {
   renderRevision++;
+  chromeUserKey = "";
+  closePasswordModal();
   clearSession();
   mount(root);
   mount(navEl);
   mount(userEl);
+  syncPasswordBanner();
   resetSelection();
   clearAllDrafts();
   clearProfile();
+  clearCache();
   sessionReady = false;
 }
 
 async function render() {
   const revision = ++renderRevision;
-  // 会话未确认时立即移除旧页面/导航，尤其不能保留上一账号的管理界面。
-  mount(root, loading());
-  mount(navEl);
-  mount(userEl);
   if (typeof cleanup === "function") cleanup();
   cleanup = null;
 
@@ -197,13 +273,25 @@ async function render() {
   }
   const { route, params } = found;
 
+  // 管理路由与首次加载严格阻塞验证会话并先行清空旧管理 UI；
+  // 普通页面在已有有效会话时零闪烁直接复用顶栏与内存会话，后台静默复验（401 统一兜底）。
+  const canFastPass = !route.public && !route.admin && sessionReady && !!getUser();
+
   if (route.public) {
+    chromeUserKey = "";
     clearSession();
+    mount(navEl);
+    mount(userEl);
     resetSelection();
     clearAllDrafts();
     clearProfile();
+    clearCache();
     sessionReady = false;
-  } else {
+  } else if (!canFastPass) {
+    chromeUserKey = "";
+    mount(root, loading());
+    mount(navEl);
+    mount(userEl);
     const ready = await ensureSession();
     if (revision !== renderRevision) return;
     if (!ready) {
@@ -212,9 +300,27 @@ async function render() {
       location.hash = `/login?redirect=${redirect}`;
       return;
     }
+  } else if (sessionAgeMs() > SESSION_REVALIDATE_MS) {
+    const prev = getUser();
+    revalidateSession()
+      .then((user) => {
+        if (!user || !prev) return;
+        if (user.id !== prev.id || user.role !== prev.role) {
+          resetSelection();
+          clearAllDrafts();
+          clearProfile();
+          clearCache();
+          chromeUserKey = "";
+          renderChrome();
+        }
+      })
+      .catch(() => { /* 401 已由 http.js 统一回调处理 */ });
   }
   renderChrome();
-  if (!route.public) loadProfile().catch(() => { /* 方向是辅助信息，失败不影响页面 */ });
+  if (!route.public) {
+    loadProfile().catch(() => { /* 方向是辅助信息，失败不影响页面 */ });
+    schedulePrefetch();
+  }
 
   if (!canAccess(route, getUser())) {
     mount(root, errorBox("无权限：仅管理员可访问"), h("a", { href: "#/", class: "btn btn-primary" }, "返回首页"));
@@ -223,18 +329,18 @@ async function render() {
 
   // 每次渲染用新容器：上一个视图未完成的异步回调写入的是已脱离文档的旧容器，互不干扰
   const view = h("div", { class: "view" });
-  mount(root, view);
-  view.appendChild(loading());
   try {
     const mod = await route.load();
     if (revision !== renderRevision) return;
-    view.replaceChildren();
+    mount(root, view);
     const dispose = await mod.render(view, { params, query, navigate, onLogin: handleLogin });
     if (revision === renderRevision) {
       cleanup = dispose;
       announceView(view);
     } else if (typeof dispose === "function") dispose();
   } catch (err) {
+    if (revision !== renderRevision) return;
+    mount(root, view);
     mount(view, errorBox(err));
   }
 }
