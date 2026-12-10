@@ -22,6 +22,7 @@ if str(REPO_ROOT) not in sys.path:
 from app.db.migrate import downgrade, status as migration_status, upgrade  # noqa: E402
 from app.rules.paper import compose_paper, load_pool, template_for  # noqa: E402
 from app.rules.templates import exclude_b_ids, required_19  # noqa: E402
+from app.services.subjects import scope_files  # noqa: E402
 from app.services import testkit as T  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not T.SOURCE_DB.is_file(), reason="缺少 data/exam.db")
@@ -105,8 +106,12 @@ def test_100_seeds_keep_19_required_and_all_deterministic_rules(env):
     for tid in (1, 2):
         template = template_for(conn, tid)
         for specialty in ("pd_general", "pd_live"):
-            pool = load_pool(conn, template, template["person_category"], specialty, strict=True)
-            by_id = {q["stable_id"]: q for q in pool}
+            pool = load_pool(conn, template, template["person_category"], specialty)
+            files = scope_files(conn, bank, template["person_category"],
+                                [*template["specialty_rule"]["required"], specialty])
+            in_scope = {r[0] for r in conn.execute(
+                "SELECT stable_id FROM question_sources WHERE source_file_id IN (SELECT value FROM json_each(?))",
+                (json.dumps(files),))}
             seeds = [f"seed-{tid}-{specialty}-{i}" for i in range(25)]
             if tid == 1 and specialty == "pd_live":
                 seeds = [f"seed-main-{i}" for i in range(100)]  # 100 个不同 seed
@@ -121,9 +126,7 @@ def test_100_seeds_keep_19_required_and_all_deterministic_rules(env):
                 assert not (set(ids) & excluded), f"{seed} 命中口径 B 排除集合"
                 assert not any(i["qtype"] == "简答题" for i in draft.items)
                 assert set(ids) <= all_ids
-                for i in draft.items:
-                    q = by_id[i["stable_id"]]
-                    assert q["has_person"] and q["has_specialty"]
+                assert set(ids) <= in_scope
                 hashes.add(draft.snapshot_hash)
                 checked += 1
             # 同 seed 重放逐字节一致
@@ -368,7 +371,7 @@ def test_migration_up_down_up_on_db_copy(tmp_path):
     """在 db 副本上正向 → 回滚 → 正向；回滚快照保留旧数据可查。"""
     db = tmp_path / "mig" / "roundtrip.db"
     db.parent.mkdir(parents=True, exist_ok=True)
-    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005"]
+    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005", "0006"]
     conn = sqlite3.connect(db)
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "attempts" in tables and "schema_migrations" in tables
@@ -378,16 +381,16 @@ def test_migration_up_down_up_on_db_copy(tmp_path):
     conn.commit()
     conn.close()
 
-    assert downgrade(db) == ["0005", "0004", "0003", "0002", "0001"]
-    # 第一轮回滚（最新迁移 0005）的归档才包含回滚前业务数据。
-    archive = sorted((db.parent / "backups").glob("roundtrip.rollback-from-0005.*.db"))
+    assert downgrade(db) == ["0006", "0005", "0004", "0003", "0002", "0001"]
+    # 第一轮回滚（最新迁移 0006）的归档才包含回滚前业务数据。
+    archive = sorted((db.parent / "backups").glob("roundtrip.rollback-from-0006.*.db"))
     assert archive, "回滚前必须 VACUUM INTO 归档"
     conn = sqlite3.connect(archive[-1])
     assert conn.execute("SELECT COUNT(*) FROM bank_versions WHERE code='legacy'").fetchone()[0] == 1
     assert conn.execute("SELECT after_value FROM audit_logs WHERE action='legacy.score'").fetchone()[0] == '{"score": 88}'
     conn.close()
 
-    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005"]
+    assert upgrade(db) == ["0001", "0002", "0003", "0004", "0005", "0006"]
     conn = sqlite3.connect(db)
     assert conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM bank_versions WHERE code='legacy'").fetchone()[0] == 0

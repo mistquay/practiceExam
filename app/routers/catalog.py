@@ -1,4 +1,4 @@
-"""科目目录与「我的方向」（人员类别 + 专业自选）。登录即可用，与考试授权无关。"""
+"""题库文件目录与「我的方向」（人员类别 + 子专业）。登录即可用，与考试授权无关。"""
 from __future__ import annotations
 
 import sqlite3
@@ -17,7 +17,7 @@ router = APIRouter(tags=["catalog"])
 class ProfileIn(StrictDto):
     bank_id: StrictInt | None = None
     person_category: str
-    elective_subject_id: StrictInt | None = None
+    specialty_code: str | None = None
 
 
 @router.get("/api/catalog")
@@ -42,7 +42,12 @@ def get_profile(bank_id: int | None = None, user=Depends(current_user),
 @router.put("/api/me/profile")
 def put_profile(body: ProfileIn, user=Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
     bank = active_bank_id(conn, body.bank_id)
-    profile = subjects.save_profile(conn, user, bank, body.person_category, body.elective_subject_id)
-    return {"bank_id": bank, "profile": profile,
-            "syllabus_subject_ids": subjects.syllabus_subject_ids(
-                conn, bank, profile["person_category"], profile["elective_subject_id"])}
+    profile = subjects.save_profile(conn, user, bank, body.person_category, body.specialty_code)
+    return {"bank_id": bank, "profile": profile}
+
+
+@router.get("/api/me/scope")
+def scope_preview(person_category: str, specialty_code: str | None = None, bank_id: int | None = None,
+                  _user=Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
+    """选方向时的范围预览：题库文件数与去重题数。"""
+    return subjects.scope_summary(conn, active_bank_id(conn, bank_id), person_category, specialty_code)

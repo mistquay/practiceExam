@@ -48,25 +48,23 @@ def selection(conn: sqlite3.Connection, user, *, bank: int,
               source: str = "all", order: str = "sequence",
               tags: list[str] | None = None, source_file_ids: list[int] | None = None,
               specialty_codes: list[str] | None = None, scope_mode: str = "custom",
-              subject_ids: list[int] | None = None, elective_subject_id: int | None = None):
+              subject_ids: list[int] | None = None):
     # 人员类别由用户选择，绝不读取当前用户授权。专业旧参数仍保持兼容。
     from app.models import PERSON_CATEGORIES
     from app.services import subjects
     if person_category and person_category not in PERSON_CATEGORIES:
         raise bad_request("无效人员类别")
-    if scope_mode not in ("custom", "notice", "syllabus"):
+    if scope_mode not in ("custom", "scope"):
         raise bad_request("无效选题方式")
-    # syllabus：按人员大纲（必学 + 所选专业及其通用部分）；subject_ids：按科目，指定人员时取该人员版本。
-    # 两者都解析成工作表集合，同时给出时取交集。此时人员类别只用于选版本，不再按人员标签过滤。
+    # scope：按「我的方向」的考试范围（人员 + 子专业）；subject_ids：按题库文件。
+    # 两者都解析成工作表集合，同时给出时取交集。此时不再按人员标签过滤。
     subject_ids = list(dict.fromkeys(subject_ids or []))
     scoped_files = None
-    if scope_mode == "syllabus":
-        scoped_files = subjects.syllabus_files(conn, bank, person_category, elective_subject_id)
+    if scope_mode == "scope":
+        scoped_files = subjects.exam_scope(conn, bank, person_category, specialty_code)
     if subject_ids:
-        files = subjects.subject_files(conn, bank, subject_ids, person_category)
+        files = subjects.subject_files(conn, bank, subject_ids)
         scoped_files = files if scoped_files is None else sorted(set(scoped_files) & set(files))
-    if scope_mode == "notice" and person_category not in ("重点人员", "一线人员"):
-        raise bad_request("请先选择重点人员或一线人员")
     specialties = list(dict.fromkeys(specialty_codes or []))
     # 只在确有传值时才查目录校验，避免每次选题都多两条查询
     if specialties and not set(specialties) <= {s["code"] for s in specialty_facets(conn, bank)}:
@@ -87,22 +85,7 @@ def selection(conn: sqlite3.Connection, user, *, bank: int,
             raise bad_request("来源不存在或不属于当前题库")
     sql = " FROM question_versions qv WHERE qv.bank_version_id = ? AND qv.retired = 0"
     params: list[Any] = [bank]
-    if scope_mode == "notice":
-        # 人员基础题库 + 该人员目录内选择的专业补充题，不能取交集漏题。
-        sql += (" AND (EXISTS (SELECT 1 FROM question_tags t WHERE "
-                "t.bank_version_id=qv.bank_version_id AND t.stable_id=qv.stable_id "
-                "AND t.tag_type='person_scope' AND t.tag_value=?)")
-        params.append(person_category)
-        if specialties:
-            marks = ",".join("?" for _ in specialties)
-            prefix = person_category + "/"
-            sql += (" OR EXISTS (SELECT 1 FROM question_sources qs JOIN source_files sf "
-                    "ON sf.id=qs.source_file_id AND sf.bank_version_id=qs.bank_version_id "
-                    "WHERE qs.bank_version_id=qv.bank_version_id AND qs.stable_id=qv.stable_id "
-                    "AND substr(sf.rel_path,1,?)=? AND sf.specialty_code IN (" + marks + "))")
-            params.extend([len(prefix), prefix, *specialties])
-        sql += ")"
-    elif person_category and scoped_files is None:
+    if person_category and scoped_files is None:
         sql += (" AND EXISTS (SELECT 1 FROM question_tags t WHERE "
                 "t.bank_version_id = qv.bank_version_id AND t.stable_id = qv.stable_id "
                 "AND t.tag_type = 'person_scope' AND t.tag_value = ?)")

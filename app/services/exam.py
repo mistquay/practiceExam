@@ -216,7 +216,6 @@ def start(conn: sqlite3.Connection, user: dict | sqlite3.Row, body: Any) -> dict
     specialty_code = _specialty(conn, template, getattr(body, "specialty_code", None))
     seed = getattr(body, "seed", None) or secrets.token_hex(16)
     if self_service:
-        template["strict_person_scope"] = True
         seed = "self-service:" + secrets.token_hex(16)  # 自主模拟不接受客户端指定重放种子
     deadline = add_minutes(moment, float(template["duration_min"]))
     if batch is not None and batch["end_at"]:

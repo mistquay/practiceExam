@@ -1,9 +1,9 @@
-"""组卷引擎：19 必答 + 通用部分/1 自选专业 + 口径 B 排除 + 按题型比例凑分 + 锁卷快照。
+"""组卷引擎：19 必答 + 考试范围 + 口径 B 排除 + 按题型比例凑分 + 锁卷快照。
 
 硬约束：
   * 必答题集合固定为 fixtures 的 19 个 stable_id，0 缺 0 多；
-  * 题目池 = person_scope 含该人员类别 ∩ specialty ∈ {通用部分, 1 个自选专业}；
-    池子不足时按 person_scope ∪ specialty 兜底（记录 pool_rule），仍然断言专业范围；
+  * 题目池 = 考试范围（app.services.subjects.scope_files，与练习、模拟考试同一函数）：
+    该人员目录直属文件 + 其「专业自选」里专业代码 ∈ 模板 required ∪ {所选专业} 的文件；
   * 简答题（去重 191 道）与 auto_gradable=0 的题不进自动判分卷；
   * 排除集合为可枚举 stable_id（口径 B：一级纲要 ∈ {通信安规, 信息安规} 及末尾不着色保命题）；
   * 抽题用 seed 派生的伪随机数，池子按 stable_id 排序，故同 seed 重放逐字节一致；
@@ -22,6 +22,7 @@ from typing import Any
 from app.models import QTYPE_SHORT
 from app.rules.scoring import score_for
 from app.rules.templates import expand_templates
+from app.services.subjects import scope_files
 from app.services.util import json_dumps, sha256_text
 
 PAPER_QUESTION_KEYS = ("seq", "stable_id", "qtype", "stem", "options", "score", "is_required")
@@ -38,7 +39,7 @@ class PaperDraft:
     specialty_code: str
     items: list[dict[str, Any]] = field(default_factory=list)
     snapshot_hash: str = ""
-    pool_rule: str = "strict"
+    pool_rule: str = "scope"
     required_ids: list[str] = field(default_factory=list)
     question_count: int = 0
     total_score: float = 0.0
@@ -91,29 +92,22 @@ def allowed_specialties(template: dict[str, Any]) -> list[str]:
 
 
 def _pool(conn: sqlite3.Connection, bank_version_id: int, person_category: str,
-          specialty_codes: list[str], strict: bool) -> list[dict[str, Any]]:
-    if not specialty_codes:
-        return []
-    marks = ",".join("?" for _ in specialty_codes)
-    sql = f"""
+          specialty_codes: list[str]) -> list[dict[str, Any]]:
+    files = scope_files(conn, bank_version_id, person_category, specialty_codes)
+    sql = """
         SELECT qv.id AS question_version_id, qv.stable_id, qv.qtype, qv.stem, qv.options,
                qv.answer, qv.answer_raw, qv.basis, qv.analysis, qv.outline_l1, qv.outline_l2,
                qv.is_required, qv.score AS native_score,
-               MAX(CASE WHEN qt.tag_type = 'person_scope' AND qt.tag_value = ? THEN 1 ELSE 0 END) AS has_person,
-               MAX(CASE WHEN qt.tag_type = 'specialty' AND qt.tag_value IN ({marks}) THEN 1 ELSE 0 END) AS has_specialty,
-               GROUP_CONCAT(DISTINCT CASE WHEN qt.tag_type = 'specialty' THEN qt.tag_value END) AS specialty_tags
+               (SELECT GROUP_CONCAT(DISTINCT t.tag_value) FROM question_tags t
+                 WHERE t.bank_version_id = qv.bank_version_id AND t.stable_id = qv.stable_id
+                   AND t.tag_type = 'specialty') AS specialty_tags
         FROM question_versions qv
-        LEFT JOIN question_tags qt
-               ON qt.bank_version_id = qv.bank_version_id AND qt.stable_id = qv.stable_id
-        WHERE qv.bank_version_id = ? AND qv.retired = 0 AND qv.auto_gradable = 1
-          AND qv.qtype != ?
-        GROUP BY qv.id
+        WHERE qv.bank_version_id = ? AND qv.retired = 0 AND qv.auto_gradable = 1 AND qv.qtype != ?
+          AND EXISTS (SELECT 1 FROM question_sources qs WHERE qs.bank_version_id = qv.bank_version_id
+                      AND qs.stable_id = qv.stable_id AND qs.source_file_id IN (SELECT value FROM json_each(?)))
+        ORDER BY qv.id
     """
-    params: list[Any] = [person_category, *specialty_codes, bank_version_id, QTYPE_SHORT]
-    rows = conn.execute(sql, params).fetchall()
-    rule = (lambda r: r["has_person"] and r["has_specialty"]) if strict else (
-        lambda r: r["has_person"] or r["has_specialty"])
-    return [dict(r) for r in rows if rule(r)]
+    return [dict(r) for r in conn.execute(sql, (bank_version_id, QTYPE_SHORT, json.dumps(files)))]
 
 
 def _targets(template: dict[str, Any]) -> dict[str, int]:
@@ -134,12 +128,12 @@ def _seed_rng(seed: str) -> random.Random:
 
 
 def load_pool(conn: sqlite3.Connection, template: dict[str, Any], person_category: str,
-              specialty_code: str, strict: bool = True) -> list[dict[str, Any]]:
+              specialty_code: str) -> list[dict[str, Any]]:
     """导出题目池，便于批量 seed 测试一次加载、多次组卷（生产路径每次都重查题库）。"""
     rule = template.get("specialty_rule") or {}
     specs = [s for s in dict.fromkeys([*rule.get("required", []), specialty_code]) if s]
     excluded = set(template["exclude_question_ids"])
-    return [q for q in _pool(conn, int(template["bank_version_id"]), person_category, specs, strict)
+    return [q for q in _pool(conn, int(template["bank_version_id"]), person_category, specs)
             if q["stable_id"] not in excluded]
 
 
@@ -155,11 +149,7 @@ def compose_paper(conn: sqlite3.Connection, template: dict[str, Any], seed: str,
     draft.items = []
     excluded = set(template["exclude_question_ids"])
     if pool_rows is None:
-        pool = load_pool(conn, template, person_category, specialty_code, strict=True)
-        draft.pool_rule = "strict"
-        if not pool and not template.get("strict_person_scope"):
-            pool = load_pool(conn, template, person_category, specialty_code, strict=False)
-            draft.pool_rule = "union-fallback"
+        pool = load_pool(conn, template, person_category, specialty_code)
     else:
         pool = [q for q in pool_rows if q["stable_id"] not in excluded]
         draft.pool_rule = "preloaded"

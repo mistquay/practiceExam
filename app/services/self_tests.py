@@ -18,10 +18,10 @@ from app.services.util import add_minutes, json_dumps, now_iso, sha256_text, utc
 def scope(conn, user, body):
     bank = active_bank_id(conn, body.bank_id)
     sql, params = selection(conn, user, bank=bank, person_category=body.person_category,
-                            tags=body.tags, source_file_ids=body.source_file_ids,
+                            specialty_code=body.specialty_code, tags=body.tags,
+                            source_file_ids=body.source_file_ids,
                             specialty_codes=body.specialty_codes or ([body.specialty_code] if body.specialty_code else []),
-                            scope_mode=body.scope_mode, subject_ids=body.subject_ids,
-                            elective_subject_id=body.elective_subject_id)
+                            scope_mode=body.scope_mode, subject_ids=body.subject_ids)
     return bank, sql, params
 
 
@@ -60,7 +60,10 @@ def start(conn, user, body):
             if len(candidates) < need:
                 shortages.append(f'{qtype}：需要 {need}，可用 {len(candidates)}，缺 {need-len(candidates)}')
             else:
-                chosen.extend(rng.sample(candidates, need))
+                # 范围内的标黄必答题先放入，其余随机补齐
+                required = [q for q in candidates if q['is_required']]
+                picked = rng.sample(required, min(need, len(required)))
+                chosen.extend(picked + rng.sample([q for q in candidates if not q['is_required']], need - len(picked)))
         if shortages:
             raise bad_request('题量不足；' + '；'.join(shortages))
         rng.shuffle(chosen)
@@ -78,7 +81,7 @@ def start(conn, user, body):
                   'specialty_code': body.specialty_code, 'tags': body.tags,
                   'specialty_codes': body.specialty_codes, 'scope_mode': body.scope_mode,
                   'source_file_ids': body.source_file_ids, 'subject_ids': body.subject_ids,
-                  'elective_subject_id': body.elective_subject_id, 'counts': {q: counts.get(q, 0) for q in QTYPES},
+                  'counts': {q: counts.get(q, 0) for q in QTYPES},
                   'duration_min': body.duration_min, 'total_score': 100,
                   'score_rule': 'equal_cents_remainder_by_sequence', 'grading': 'objective_then_self_review'}
         specialty_snapshot = ';'.join(body.specialty_codes) or body.specialty_code
@@ -90,7 +93,7 @@ def start(conn, user, body):
                 'qtype': q['qtype'], 'stem': q['stem'], 'options': json.loads(q['options'] or '{}'),
                 'answer': q['answer'], 'answer_raw': q['answer_raw'], 'basis': q['basis'],
                 'analysis': q['analysis'], 'score': (base + int(i < remainder)) / 100,
-                'is_required': 0,
+                'is_required': int(q['is_required']),
             })
         draft.question_count, draft.total_score = n, 100
         draft.snapshot_hash = sha256_text(json_dumps({'selection': config, 'items': draft.items, 'seed': seed}))

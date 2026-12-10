@@ -65,7 +65,7 @@ def prepare(source: Path, version: str, *, verify_rar: bool = False) -> Prepared
     extra = {"templates": {
         "id_sets": {k: {"count": len(v), "sha1": F.ids_digest(v)} for k, v in id_sets.items()},
         "codes": [t["code"] for t in templates],
-        "pool_preview_auto_gradable": F.pool_preview(questions, templates),
+        "pool_preview_auto_gradable": F.pool_preview(questions, templates, spec_map),
     }}
     if verify_rar:
         extra["rar_check"] = verify_rar_copies(source, sc)

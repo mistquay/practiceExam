@@ -24,12 +24,11 @@ def practice_filters(
     tags: list[str] = Query(default=[]),
     source_file_ids: list[int] = Query(default=[]),
     subject_ids: list[int] = Query(default=[], max_length=200),
-    elective_subject_id: int | None = None,
 ):
     return dict(bank_id=bank_id, person_category=person_category, specialty_code=specialty_code,
                 qtype=qtype, qtypes=qtypes, order=order, source=source, tags=tags, source_file_ids=source_file_ids,
                 specialty_codes=specialty_codes, scope_mode=scope_mode,
-                subject_ids=subject_ids, elective_subject_id=elective_subject_id)
+                subject_ids=subject_ids)
 
 
 @router.get("/filters")

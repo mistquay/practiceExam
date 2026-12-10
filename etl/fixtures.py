@@ -156,17 +156,23 @@ def validate_templates(data: dict, id_sets: dict[str, list[str]]) -> None:
                              f"请复核后运行 `python -m etl gen-fixtures` 重新生成")
 
 
-def pool_preview(questions: dict[str, Question], templates: list[dict]) -> dict:
-    """每个模板 × 可选专业的自动抽题池规模（按题型），供 P3 组卷可行性参考。"""
+def pool_preview(questions: dict[str, Question], templates: list[dict], spec_map: dict[str, str]) -> dict:
+    """每个模板 × 可选专业的自动抽题池规模（按题型）。
+
+    范围与运行时 app.services.subjects.scope_files 相同：人员目录直属文件 +
+    该目录「专业自选」里专业代码 ∈ required ∪ {所选专业} 的文件。
+    """
     out = {}
     for t in templates:
         excl = set(t["exclude_question_ids"])
         rule = t["specialty_rule"]
+        prefix = t["person_category"] + "/"
         for choice in rule["choose_one_of"]:
             specs = set(rule["required"]) | {choice}
             pool = [q for q in questions.values()
                     if q.auto_gradable and q.stable_id not in excl
-                    and (t["person_category"] in q.person_scopes or q.specialties & specs)]
+                    and any(r.rel_path.startswith(prefix) and (not r.optional or spec_map.get(r.basename) in specs)
+                            for r in q.records)]
             out[f"{t['code']}+{choice}"] = dict(sorted(Counter(q.qtype for q in pool).items()))
     return out
 

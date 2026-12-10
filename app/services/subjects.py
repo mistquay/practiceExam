@@ -1,14 +1,18 @@
-"""科目与大纲。
+"""题库文件与考试范围。
 
-科目 = 源工作表按「去掉编号前缀后的文件名」合并；分类规则见 fixtures/subject_catalog.yaml。
-大纲 = 人员目录结构：人员目录直属文件为必学（core），「专业自选」子目录为自选（elective），
-规则是「通用部分 + 一个子专业」。同一科目在不同人员目录里题目不同，按人员出题时只取该人员目录下的表。
+题库文件 = 源工作表按「编号-名称」（文件名去扩展名）合并：人员目录里的文件与「题库终稿」同名文件题目相同，
+合为一个；同名不同号（如 4/5 号《新安全生产法》）是不同人员版本，分开。根目录的保命题汇总不单列。
+分类见 fixtures/subject_catalog.yaml，只作标签。
+
+考试范围 = 人员目录直属文件（必考）+ 该目录「专业自选」里所选专业代码的文件。按「我的方向」选时，
+专业代码 = 所选子专业 + 同领域通用部分。练习、模拟考试、模板组卷都通过 scope_files 取范围。
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from functools import lru_cache
 from pathlib import PurePosixPath
 
@@ -20,36 +24,35 @@ from app.services.db import write_tx
 from app.services.errors import ApiError, bad_request
 from app.services.util import now_iso
 
-_PREFIX = re.compile(r"^[0-9A-Z]+(?:-[0-9]+)?-")
+_CODE = re.compile(r"^([0-9A-Z]+(?:-[0-9]+)?)-(.+)$")
 ELECTIVE_DIR = "专业自选"
-GENERAL_SUFFIX = "通用部分"
 
 
-# ───────────────────────── 科目推导与同步 ─────────────────────────
+# ───────────────────────── 题库文件推导与同步 ─────────────────────────
 
 @lru_cache(maxsize=1)
-def _rules() -> tuple[list[dict], dict]:
+def _categories() -> list[dict]:
     data = yaml.safe_load(SUBJECT_CATALOG_YAML.read_text(encoding="utf-8"))
-    categories = [{**c, "patterns": [re.compile(p) for p in c.get("match", [])]} for c in data["categories"]]
-    return categories, data.get("renames") or {}
+    return [{**c, "patterns": [re.compile(p) for p in c.get("match", [])]} for c in data["categories"]]
 
 
-def subject_name(rel_path: str) -> str:
-    name = _PREFIX.sub("", PurePosixPath(rel_path).stem)
-    return _rules()[1].get(name, name)
+def split_name(name: str) -> tuple[str | None, str]:
+    """「30-4-配电安规-配电带电专业」→ ("30-4", "配电安规-配电带电专业")。"""
+    m = _CODE.match(name)
+    return (m.group(1), m.group(2)) if m else (None, name)
 
 
-def classify(name: str) -> tuple[str, str | None, int]:
+def classify(title: str) -> tuple[str, str | None, int]:
     """返回 (分类, 领域, 展示顺序)。"""
-    categories, _ = _rules()
-    hit = next((c for c in categories if any(p.search(name) for p in c["patterns"])), None) \
+    categories = _categories()
+    hit = next((c for c in categories if any(p.search(title) for p in c["patterns"])), None) \
         or next(c for c in categories if c.get("default"))
-    domain = name.split("-", 1)[0] if hit.get("domain") else None
+    domain = title.split("-", 1)[0] if hit.get("domain") else None
     return hit["name"], domain, int(hit["order"])
 
 
 def placement(rel_path: str) -> tuple[str | None, str | None]:
-    """源文件在哪个人员目录、属于必学还是专业自选；不在人员目录下则都为 None。"""
+    """源文件在哪个人员目录、属于必考（core）还是专业自选（elective）；不在人员目录下则都为 None。"""
     parts = PurePosixPath(rel_path).parts
     if len(parts) < 2 or parts[0] not in PERSON_CATEGORIES:
         return None, None
@@ -58,13 +61,17 @@ def placement(rel_path: str) -> tuple[str | None, str | None]:
 
 
 def sync_subjects(conn: sqlite3.Connection, bank: int) -> int:
-    """幂等：按当前规则重建该题库的科目归属。只处理有题目的工作表。调用方负责事务。"""
+    """幂等：按当前规则重建该题库的文件归属。只处理子目录里有题目的工作表。调用方负责事务。"""
     files = conn.execute(
         "SELECT sf.id, sf.rel_path FROM source_files sf WHERE sf.bank_version_id = ? "
         "AND EXISTS (SELECT 1 FROM question_sources qs WHERE qs.source_file_id = sf.id)", (bank,)).fetchall()
+    root = [f["id"] for f in files if "/" not in f["rel_path"]]
+    conn.execute("DELETE FROM subject_sources WHERE source_file_id IN (SELECT value FROM json_each(?))",
+                 (json.dumps(root),))
+    files = [f for f in files if "/" in f["rel_path"]]
     for f in files:
-        name = subject_name(f["rel_path"])
-        category, domain, order = classify(name)
+        name = PurePosixPath(f["rel_path"]).stem
+        category, domain, order = classify(split_name(name)[1])
         sid = conn.execute(
             "INSERT INTO subjects (bank_version_id, name, category, domain, sort_order) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(bank_version_id, name) DO UPDATE SET category = excluded.category, "
@@ -79,14 +86,7 @@ def sync_subjects(conn: sqlite3.Connection, bank: int) -> int:
     return len(files)
 
 
-# ───────────────────────── 大纲与出题范围 ─────────────────────────
-
-def _subject_rows(conn: sqlite3.Connection, bank: int) -> list[sqlite3.Row]:
-    return conn.execute(
-        "SELECT s.id AS subject_id, s.name, s.domain, ss.source_file_id, ss.person_category, ss.syllabus_kind "
-        "FROM subject_sources ss JOIN subjects s ON s.id = ss.subject_id WHERE s.bank_version_id = ?",
-        (bank,)).fetchall()
-
+# ───────────────────────── 考试范围 ─────────────────────────
 
 def _check_person(person: str | None) -> str:
     if person not in PERSON_CATEGORIES:
@@ -94,124 +94,145 @@ def _check_person(person: str | None) -> str:
     return person
 
 
+def _person_specialties(conn: sqlite3.Connection, bank: int, person: str) -> list[dict]:
+    """该人员目录「专业自选」里出现的专业（含各领域通用部分）。"""
+    return [dict(r) for r in conn.execute(
+        "SELECT DISTINCT sp.code, sp.name, sp.outline_l1 AS domain, sp.is_general, sp.sort_order "
+        "FROM subject_sources ss JOIN source_files sf ON sf.id = ss.source_file_id "
+        "JOIN specialties sp ON sp.code = sf.specialty_code "
+        "WHERE sf.bank_version_id = ? AND ss.person_category = ? AND ss.syllabus_kind = 'elective' "
+        "ORDER BY sp.sort_order", (bank, person))]
+
+
 def elective_options(conn: sqlite3.Connection, bank: int, person: str) -> list[dict]:
-    """该人员可选的子专业（不含各领域的「通用部分」，通用部分随所选子专业自动纳入）。"""
-    seen = {}
-    for r in _subject_rows(conn, bank):
-        if r["person_category"] == person and r["syllabus_kind"] == "elective" \
-                and not r["name"].endswith(GENERAL_SUFFIX):
-            seen[r["subject_id"]] = {"id": r["subject_id"], "name": r["name"], "domain": r["domain"]}
-    return sorted(seen.values(), key=lambda s: s["name"])
+    """可选子专业（不含通用部分，通用部分随所选子专业自动纳入）。"""
+    return [{"code": s["code"], "name": s["name"], "domain": s["domain"]}
+            for s in _person_specialties(conn, bank, person) if not s["is_general"]]
 
 
-def _syllabus_rows(conn: sqlite3.Connection, bank: int, person: str | None,
-                   elective_id: int | None) -> list[sqlite3.Row]:
+def profile_specialties(conn: sqlite3.Connection, bank: int, person: str | None,
+                        specialty_code: str | None) -> list[str]:
+    """校验「人员 + 子专业」，返回范围内的专业代码：子专业 + 同领域通用部分。"""
     person = _check_person(person)
-    options = elective_options(conn, bank, person)
-    if options and elective_id not in {o["id"] for o in options}:
+    specs = _person_specialties(conn, bank, person)
+    pick = next((s for s in specs if s["code"] == specialty_code and not s["is_general"]), None)
+    if not any(not s["is_general"] for s in specs):
+        if specialty_code is not None:
+            raise bad_request("该人员类别没有专业自选")
+        return []
+    if pick is None:
         raise bad_request("请为该人员类别选择一个专业")
-    if not options and elective_id is not None:
-        raise bad_request("该人员类别没有专业自选")
-    rows = [r for r in _subject_rows(conn, bank) if r["person_category"] == person]
-    domain = next((r["domain"] for r in rows if r["subject_id"] == elective_id), None)
-    picked = {elective_id} | {r["subject_id"] for r in rows if r["syllabus_kind"] == "elective"
-                              and r["domain"] == domain and r["name"].endswith(GENERAL_SUFFIX)}
-    return [r for r in rows if r["syllabus_kind"] == "core" or r["subject_id"] in picked]
+    return [pick["code"]] + [s["code"] for s in specs if s["is_general"] and s["domain"] == pick["domain"]]
 
 
-def syllabus_files(conn, bank, person, elective_id) -> list[int]:
-    return sorted({r["source_file_id"] for r in _syllabus_rows(conn, bank, person, elective_id)})
+def scope_files(conn: sqlite3.Connection, bank: int, person: str, specialty_codes: list[str]) -> list[int]:
+    """范围内的工作表：人员目录直属文件 + 该目录「专业自选」里专业代码在 specialty_codes 中的文件。"""
+    return [r[0] for r in conn.execute(
+        "SELECT ss.source_file_id FROM subject_sources ss JOIN source_files sf ON sf.id = ss.source_file_id "
+        "WHERE sf.bank_version_id = ? AND ss.person_category = ? AND (ss.syllabus_kind = 'core' "
+        "OR sf.specialty_code IN (SELECT value FROM json_each(?))) ORDER BY ss.source_file_id",
+        (bank, person, json.dumps(specialty_codes)))]
 
 
-def syllabus_subject_ids(conn, bank, person, elective_id) -> list[int]:
-    return sorted({r["subject_id"] for r in _syllabus_rows(conn, bank, person, elective_id)})
+def exam_scope(conn: sqlite3.Connection, bank: int, person: str | None, specialty_code: str | None) -> list[int]:
+    """「我的方向」对应的考试范围（工作表 id）。"""
+    return scope_files(conn, bank, person, profile_specialties(conn, bank, person, specialty_code))
 
 
-def subject_files(conn: sqlite3.Connection, bank: int, subject_ids: list[int],
-                  person: str | None = None) -> list[int]:
-    """科目对应的工作表。指定人员且该科目在其目录下有表时，只取该人员版本。"""
-    wanted = set(subject_ids)
-    by_subject: dict[int, list[sqlite3.Row]] = defaultdict(list)
-    for r in _subject_rows(conn, bank):
-        if r["subject_id"] in wanted:
-            by_subject[r["subject_id"]].append(r)
-    if set(by_subject) != wanted:
-        raise bad_request("科目不存在或不属于当前题库")
-    files = set()
-    for rows in by_subject.values():
-        own = [r for r in rows if person and r["person_category"] == person]
-        files.update(r["source_file_id"] for r in (own or rows))
-    return sorted(files)
+def subject_ids_of(conn: sqlite3.Connection, file_ids: list[int]) -> list[int]:
+    return [r[0] for r in conn.execute(
+        "SELECT DISTINCT subject_id FROM subject_sources WHERE source_file_id IN (SELECT value FROM json_each(?)) "
+        "ORDER BY subject_id", (json.dumps(file_ids),))]
+
+
+def subject_files(conn: sqlite3.Connection, bank: int, subject_ids: list[int]) -> list[int]:
+    """题库文件对应的全部工作表（同一文件在各目录的副本题目相同）。"""
+    rows = conn.execute(
+        "SELECT ss.subject_id, ss.source_file_id FROM subject_sources ss JOIN subjects s ON s.id = ss.subject_id "
+        "WHERE s.bank_version_id = ? AND ss.subject_id IN (SELECT value FROM json_each(?))",
+        (bank, json.dumps(subject_ids))).fetchall()
+    if {r["subject_id"] for r in rows} != set(subject_ids):
+        raise bad_request("题库文件不存在或不属于当前题库")
+    return sorted({r["source_file_id"] for r in rows})
+
+
+def scope_summary(conn: sqlite3.Connection, bank: int, person: str | None, specialty_code: str | None) -> dict:
+    """范围摘要：题库文件数、去重题数与题型构成。"""
+    files = exam_scope(conn, bank, person, specialty_code)
+    types = {t: 0 for t in QTYPES}
+    for r in conn.execute(
+            "SELECT qv.qtype, COUNT(*) AS n FROM question_versions qv WHERE qv.bank_version_id = ? AND qv.retired = 0 "
+            "AND EXISTS (SELECT 1 FROM question_sources qs WHERE qs.bank_version_id = qv.bank_version_id "
+            "AND qs.stable_id = qv.stable_id AND qs.source_file_id IN (SELECT value FROM json_each(?))) "
+            "GROUP BY qv.qtype", (bank, json.dumps(files))):
+        types[r["qtype"]] = r["n"]
+    return {"file_count": len(subject_ids_of(conn, files)), "question_count": sum(types.values()), "types": types}
 
 
 # ───────────────────────── 目录 ─────────────────────────
 
+def _code_key(code: str | None) -> tuple:
+    """按编号自然排序：数字在前（30-4 排在 30-10 前），X/Y/Z 在后。"""
+    parts = (code or "~").split("-")
+    return tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in parts)
+
+
 def catalog(conn: sqlite3.Connection, user, bank: int) -> dict:
-    """科目目录：题量、题型构成、保命题数、各人员版本题量，以及本人练习进度（按每题最近一次作答）。"""
-    subjects = {r["id"]: {"id": r["id"], "name": r["name"], "category": r["category"], "domain": r["domain"],
-                          "sort_order": r["sort_order"]}
-                for r in conn.execute("SELECT * FROM subjects WHERE bank_version_id = ?", (bank,))}
+    """题库文件目录：题量、题型构成、保命题数、多制度合集的一级纲要构成、是否在我的考试范围，
+    以及本人练习进度（按每题最近一次作答）。"""
     ids: dict[int, set] = defaultdict(set)
-    person_ids: dict[tuple, set] = defaultdict(set)
-    person_kind: dict[tuple, str] = {}
     meta: dict[str, tuple] = {}
     for r in conn.execute(
-            "SELECT ss.subject_id, ss.person_category, ss.syllabus_kind, qv.stable_id, qv.qtype, qv.is_protected "
+            "SELECT DISTINCT ss.subject_id, qv.stable_id, qv.qtype, qv.is_protected, qv.outline_l1 "
             "FROM subject_sources ss JOIN subjects s ON s.id = ss.subject_id "
             "JOIN question_sources qs ON qs.source_file_id = ss.source_file_id "
             "JOIN question_versions qv ON qv.bank_version_id = qs.bank_version_id "
             "AND qv.stable_id = qs.stable_id AND qv.retired = 0 WHERE s.bank_version_id = ?", (bank,)):
-        sid, person = r["subject_id"], r["person_category"]
-        ids[sid].add(r["stable_id"])
-        meta[r["stable_id"]] = (r["qtype"], r["is_protected"])
-        if person:
-            person_ids[(sid, person)].add(r["stable_id"])
-            # 同一人员目录里既有必学又有自选时，按必学计
-            if person_kind.get((sid, person)) != "core":
-                person_kind[(sid, person)] = r["syllabus_kind"]
+        ids[r["subject_id"]].add(r["stable_id"])
+        meta[r["stable_id"]] = (r["qtype"], r["is_protected"], r["outline_l1"])
     latest = {r["stable_id"]: r["is_correct"] for r in conn.execute(
         "SELECT stable_id, is_correct FROM practice_records WHERE user_id = ? AND bank_version_id = ? ORDER BY id",
         (user["id"], bank))}
+    profile = get_profile(conn, user, bank)
+    files, scope_ids, kinds, summary = None, set(), {}, None
+    if profile:
+        try:
+            files = exam_scope(conn, bank, profile["person_category"], profile["specialty_code"])
+        except ApiError:  # 方向已失效（如题库重导后专业变化）时不阻断目录，前端引导重新选择
+            files = None
+    if files is not None:
+        scope_ids = set(subject_ids_of(conn, files))
+        summary = scope_summary(conn, bank, profile["person_category"], profile["specialty_code"])
+        kinds = {r["subject_id"]: r["syllabus_kind"] for r in conn.execute(
+            "SELECT subject_id, syllabus_kind FROM subject_sources WHERE source_file_id IN "
+            "(SELECT value FROM json_each(?)) ORDER BY syllabus_kind DESC", (json.dumps(files),))}
     out = []
-    for sid, s in subjects.items():
-        qs = ids.get(sid)
+    for r in conn.execute("SELECT * FROM subjects WHERE bank_version_id = ?", (bank,)):
+        qs = ids.get(r["id"])
         if not qs:
             continue
-        def progress(pool: set) -> dict:
-            done = pool & latest.keys()
-            return {"practiced": len(done), "correct": sum(1 for q in done if latest[q] == 1)}
-
-        s.update({
+        code, title = split_name(r["name"])
+        done = qs & latest.keys()
+        outlines = Counter(meta[q][2] for q in qs if meta[q][2])
+        out.append({
+            "id": r["id"], "code": code, "name": title, "category": r["category"], "domain": r["domain"],
             "total": len(qs),
             "types": {t: sum(1 for q in qs if meta[q][0] == t) for t in QTYPES},
             "protected": sum(1 for q in qs if meta[q][1]),
-            "persons": [{"person_category": p, "count": len(person_ids[(sid, p)]), "kind": person_kind[(sid, p)],
-                         **progress(person_ids[(sid, p)])}
-                        for p in PERSON_CATEGORIES if (sid, p) in person_ids],
-            **progress(qs),
+            "outlines": outlines.most_common() if len(outlines) > 1 else [],
+            "in_scope": r["id"] in scope_ids,
+            "kind": kinds.get(r["id"]),
+            "practiced": len(done), "correct": sum(1 for q in done if latest[q] == 1),
         })
-        out.append(s)
-    out.sort(key=lambda s: (s["sort_order"], -s["total"], s["name"]))
-    categories: dict[str, dict] = {}
-    for s in out:
-        c = categories.setdefault(s["category"], {"name": s["category"], "order": s["sort_order"], "count": 0})
-        c["count"] += 1
-    profile = get_profile(conn, user, bank)
-    syllabus = None
-    if profile:
-        try:
-            syllabus = syllabus_subject_ids(conn, bank, profile["person_category"], profile["elective_subject_id"])
-        except ApiError:  # 方向已失效（如题库重导后专业变化）时不阻断目录，前端引导重新选择
-            syllabus = None
-    return {"bank_id": bank, "categories": sorted(categories.values(), key=lambda c: c["order"]),
-            "subjects": out, "profile": profile, "syllabus_subject_ids": syllabus}
+    out.sort(key=lambda s: (_code_key(s["code"]), s["name"]))
+    return {"bank_id": bank, "subjects": out, "profile": profile, "scope": summary}
 
 
 # ───────────────────────── 我的方向 ─────────────────────────
 
 def get_profile(conn: sqlite3.Connection, user, bank: int) -> dict | None:
     row = conn.execute(
-        "SELECT person_category, elective_subject_id, updated_at FROM user_study_profiles "
+        "SELECT person_category, specialty_code, updated_at FROM user_study_profiles "
         "WHERE user_id = ? AND bank_version_id = ?", (user["id"], bank)).fetchone()
     return dict(row) if row else None
 
@@ -220,13 +241,13 @@ def profile_options(conn: sqlite3.Connection, bank: int) -> list[dict]:
     return [{"person_category": p, "electives": elective_options(conn, bank, p)} for p in PERSON_CATEGORIES]
 
 
-def save_profile(conn: sqlite3.Connection, user, bank: int, person: str | None, elective_id: int | None) -> dict:
-    _syllabus_rows(conn, bank, person, elective_id)  # 校验人员类别与专业组合
+def save_profile(conn: sqlite3.Connection, user, bank: int, person: str | None, specialty_code: str | None) -> dict:
+    profile_specialties(conn, bank, person, specialty_code)  # 校验人员类别与专业组合
     with write_tx(conn):
         conn.execute(
-            "INSERT INTO user_study_profiles (user_id, bank_version_id, person_category, elective_subject_id, "
+            "INSERT INTO user_study_profiles (user_id, bank_version_id, person_category, specialty_code, "
             "updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, bank_version_id) DO UPDATE SET "
-            "person_category = excluded.person_category, elective_subject_id = excluded.elective_subject_id, "
+            "person_category = excluded.person_category, specialty_code = excluded.specialty_code, "
             "updated_at = excluded.updated_at",
-            (user["id"], bank, person, elective_id, now_iso()))
+            (user["id"], bank, person, specialty_code, now_iso()))
     return get_profile(conn, user, bank)

@@ -91,8 +91,10 @@ def test_draft_free_start_selection_snapshot_grading_history_and_export(scenario
     assert paper["person_category"] == "一线人员"
     assert conn.execute("SELECT status FROM paper_templates WHERE id=?", (template["template_id"],)).fetchone()[0] == "draft"
     snapshots = [json.loads(r[0]) for r in conn.execute("SELECT snapshot_json FROM paper_questions WHERE paper_id=?", (paper["id"],))]
+    from app.services.subjects import scope_files
+    files = json.dumps(scope_files(conn, bank, "一线人员", ["pd_general", "pd_live"]))
     for q in snapshots:
-        assert conn.execute("SELECT 1 FROM question_tags WHERE bank_version_id=? AND stable_id=? AND tag_type='person_scope' AND tag_value=?", (bank, q["stable_id"], "一线人员")).fetchone()
+        assert conn.execute("SELECT 1 FROM question_sources WHERE stable_id=? AND source_file_id IN (SELECT value FROM json_each(?))", (q["stable_id"], files)).fetchone()
     # 修改授权为其他类别后仍可自由选择一线，且旧快照不变。
     uid = row["user_id"]
     T.authorize(admin, uid, "重点人员", "pd_live")
@@ -159,9 +161,11 @@ def test_self_service_category_pool_and_server_deadline(scenario, person, specia
     snapshots = [json.loads(r[0]) for r in conn.execute(
         "SELECT snapshot_json FROM paper_questions WHERE paper_id=?", (row["paper_id"],))]
     assert len(snapshots) == template["question_count"]
+    from app.services.subjects import scope_files
+    files = scope_files(conn, bank, person, sorted({"pd_general", specialty}))
     assert all(conn.execute(
-        "SELECT 1 FROM question_tags WHERE bank_version_id=? AND stable_id=? "
-        "AND tag_type='person_scope' AND tag_value=?", (bank, q["stable_id"], person)).fetchone() for q in snapshots)
+        "SELECT 1 FROM question_sources WHERE stable_id=? AND source_file_id IN (SELECT value FROM json_each(?))",
+        (q["stable_id"], json.dumps(files))).fetchone() for q in snapshots)
     assert attempt["person_category"] == person and attempt["specialty_code"] == specialty
     started = datetime.fromisoformat(row["started_at"])
     deadline = datetime.fromisoformat(row["deadline_at"])

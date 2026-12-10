@@ -21,7 +21,6 @@ class ScopeIn(BaseModel):
     tags: list[str] = Field(default_factory=list, max_length=100)
     source_file_ids: list[StrictInt] = Field(default_factory=list, max_length=1000)
     subject_ids: list[StrictInt] = Field(default_factory=list, max_length=200)
-    elective_subject_id: StrictInt | None = None
 
 
 class StartIn(ScopeIn):
