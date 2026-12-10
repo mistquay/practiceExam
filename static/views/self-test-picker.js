@@ -75,7 +75,6 @@ export async function renderSelfTestPicker(box, { bankId, dim, navigate }) {
   async function refresh() {
     const id = ++request;
     inventory = null;
-    if (!scopeControl.valid()) { summarize(); status.textContent = "请选择重点人员或一线人员题库。"; return; }
     status.textContent = "正在统计所选范围…";
     summarize();
     try {

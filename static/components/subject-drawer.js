@@ -1,4 +1,4 @@
-// 科目详情抽屉：题型分布、适用人员、我的进度与练习设置。Esc / 遮罩关闭，焦点在抽屉内循环，关闭后归还。
+// 题库文件详情抽屉：是否在考试范围、题型分布、我的进度与练习设置。Esc / 遮罩关闭，焦点在抽屉内循环，关闭后归还。
 import { h, mount } from "./dom.js";
 import { STATE_TEXT, progressState } from "./progress.js";
 
@@ -33,15 +33,15 @@ export function createSubjectDrawer({ onStart, onToggleSelect }) {
     else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
   });
 
-  /** s: 目录科目；v: { n, practiced, correct, accuracy }（当前人员版本）；selected: 是否已在组合中 */
-  function open(s, v, { selected, from, versionLabel }) {
+  /** s: 目录中的题库文件；v: { n, practiced, correct, accuracy }；selected: 是否已在组合中 */
+  function open(s, v, { selected, from }) {
     current = s;
     lastFocus = from || document.activeElement;
-    meta.textContent = s.domain ? `${s.category} · ${s.domain}` : s.category;
+    meta.textContent = [s.code && `编号 ${s.code}`, s.category, s.domain].filter(Boolean).join(" · ");
     title.textContent = s.name;
-    mount(persons, s.persons.length
-      ? s.persons.map((p) => h("span", { class: "tag" }, `${p.person_category} ${p.count} 题`))
-      : h("span", { class: "tag" }, "不在任何人员大纲中，可自由练习"));
+    mount(persons, s.in_scope
+      ? h("span", { class: "tag accent" }, s.kind === "elective" ? "在我的考试范围 · 专业" : "在我的考试范围 · 必考")
+      : h("span", { class: "tag" }, "不在我的考试范围"));
     const max = Math.max(1, ...TYPES.map(([t]) => s.types[t] || 0));
     let mode = 0, count = 20;
     const qtypes = new Set(TYPES.map(([t]) => t).filter((t) => s.types[t]));
@@ -52,7 +52,9 @@ export function createSubjectDrawer({ onStart, onToggleSelect }) {
       onclick: (e) => { count = n; counts.forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); } },
     n === 200 ? "全部（最多 200）" : `${n} 题`));
     mount(body,
-      h("div", null, h("h3", null, `题型分布 · ${v.n} 题${versionLabel ? `（${versionLabel}）` : ""}`),
+      s.outlines.length ? h("div", null, h("h3", null, "包含"), h("ul", { class: "outline-list" },
+        s.outlines.map(([o, n]) => h("li", null, o, h("span", { class: "num" }, `${n} 题`))))) : null,
+      h("div", null, h("h3", null, `题型分布 · ${v.n} 题`),
         h("div", { class: "tbars" }, TYPES.map(([t, label, cls]) => h("div", null, h("span", null, label),
           h("span", { class: "track" }, h("i", { class: cls, style: `width:${(s.types[t] || 0) / max * 100}%` })),
           h("span", { class: "num" }, s.types[t] || 0))))),
@@ -60,7 +62,7 @@ export function createSubjectDrawer({ onStart, onToggleSelect }) {
         v.practiced
           ? h("div", { class: "prog" }, h("div", { class: `bar ${st}`, style: "height:8px" }, h("i", { style: `width:${v.practiced / v.n * 100}%` })),
             h("span", { class: "num" }, `${v.practiced}/${v.n} · 正确率 ${v.accuracy}% · ${STATE_TEXT[st]}`))
-          : h("p", { class: "hint", style: "margin:0" }, "还没有练过这个科目。")),
+          : h("p", { class: "hint", style: "margin:0" }, "还没有练过这个文件。")),
       h("div", null, h("h3", null, "练习方式"), h("div", { class: "seg", role: "group", "aria-label": "练习方式" }, segBtns)),
       h("div", null, h("h3", null, "题型"), h("div", { class: "chips", role: "group", "aria-label": "题型" },
         TYPES.filter(([t]) => s.types[t]).map(([t, label]) => h("button", { type: "button", class: "chip", "aria-pressed": "true",

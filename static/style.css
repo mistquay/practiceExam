@@ -1915,184 +1915,81 @@ select.input {
   font-size: 0.78rem;
 }
 
-/* ---------- 题库 ---------- */
+/* ---------- 题库：一行一个题库文件 ---------- */
 
-.bank {
-  display: grid;
-  grid-template-columns: 228px minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-  padding-bottom: 6rem;
+.bank-list {
+  padding-top: 0.5rem;
+  margin-bottom: 1.25rem;
 }
 
-.rail {
-  position: sticky;
-  top: var(--sticky-top);
-  padding: 12px;
-  max-height: calc(100vh - var(--sticky-top) - 16px);
-  overflow: auto;
-  margin-bottom: 0;
+.bank-list .otable td:first-child,
+.bank-list .otable th:first-child {
+  width: 36px;
+  padding-right: 0;
 }
 
-.rail h2 {
-  padding: 6px 10px;
-  font-size: 0.78rem;
+.otable .code {
   font-weight: 700;
-  color: var(--muted);
-}
-
-.rail button {
-  display: flex;
-  width: 100%;
-  min-height: 38px;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
   color: var(--text-soft);
-  font-size: 0.9rem;
-  text-align: left;
-  cursor: pointer;
 }
 
-.rail button:hover {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.rail button[aria-pressed="true"] {
-  background: var(--nav);
-  color: var(--nav-ink);
-  font-weight: 600;
-}
-
-.rail button .c {
-  font-family: var(--font-num);
-  font-size: 0.75rem;
-  opacity: 0.7;
-}
-
-.rail .sub button {
-  min-height: 34px;
-  padding-left: 22px;
-  font-size: 0.84rem;
-}
-
-.grid-meta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-  font-size: 0.84rem;
-  color: var(--muted);
-}
-
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(244px, 1fr));
-  gap: 14px;
-}
-
-.subject {
-  position: relative;
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-  border-radius: var(--radius);
-  background: var(--panel);
-  border: 1px solid var(--panel-edge);
-  box-shadow: var(--shadow);
-  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
-  min-width: 0;
-}
-
-.subject:hover {
-  box-shadow: var(--shadow-lg);
-  transform: translateY(-2px);
-}
-
-.subject.sel {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--primary), var(--shadow-lg);
-}
-
-.subject-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-
-.subject-top .tags {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.subject h3 {
-  font-size: 0.95rem;
-  font-weight: 700;
-  line-height: 1.45;
-}
-
-.subject h3 button {
+.otable .link {
   padding: 0;
   border: 0;
   background: none;
   color: var(--text);
-  font-weight: inherit;
+  font: inherit;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
 
-/* 标题按钮的点击区铺满卡片；复选框与标签浮在其上 */
-.subject h3 button::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius);
-}
-
-.subject h3 button:hover {
+.otable .link:hover {
   color: var(--primary);
+  text-decoration: underline;
 }
 
-.subject h3 .dom {
+.otable .sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.76rem;
   color: var(--muted);
-  font-weight: 600;
 }
 
-.subject .ck,
-.subject .tag {
-  position: relative;
-  z-index: 1;
+.outline-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.86rem;
 }
 
-.subject .stats {
+.outline-list li {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.subject .stats .num {
-  font-size: 1.5rem;
-  font-weight: 800;
-  line-height: 1;
+.onboard .more > summary {
+  cursor: pointer;
+  color: var(--text-soft);
+  font-size: 0.9rem;
 }
 
-.subject .stats small {
-  color: var(--muted);
-  font-size: 0.78rem;
+.onboard .more[open] > summary {
+  margin-bottom: 0.75rem;
 }
 
-.subject .stats .tag {
-  margin-left: auto;
+.onboard .scope-sum {
+  margin: 1.5rem 0 0;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+}
+
+.onboard .scope-sum .num {
+  font-size: 1.15rem;
 }
 
 .types {
@@ -2112,20 +2009,6 @@ select.input {
 .t-multi { background: var(--t-multi); }
 .t-judge { background: var(--t-judge); }
 .t-short { background: var(--t-short); }
-
-.subject-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.78rem;
-  color: var(--muted);
-}
-
-.subject-foot .bar {
-  width: 72px;
-  flex: none;
-}
 
 .ck {
   display: inline-flex;
@@ -2864,35 +2747,6 @@ kbd {
 }
 
 @media (max-width: 860px) {
-  .bank {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .rail {
-    position: static;
-    display: flex;
-    gap: 6px;
-    max-height: none;
-    padding: 8px;
-    overflow-x: auto;
-  }
-
-  .rail h2 {
-    display: none;
-  }
-
-  .rail .sub {
-    display: contents;
-  }
-
-  .rail button,
-  .rail .sub button {
-    flex: none;
-    width: auto;
-    padding: 6px 12px;
-    white-space: nowrap;
-  }
-
   .search .input {
     min-width: 0;
   }

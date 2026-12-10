@@ -40,7 +40,6 @@ export async function render(view, { query, navigate }) {
       tags: query.getAll("tags"),
       sourceFileIds: query.getAll("source_file_ids"),
       subjectIds: query.getAll("subject_ids"),
-      electiveSubjectId: query.get("elective"),
     });
   } catch (err) {
     mount(view, errorBox(err), h("a", { href: "#/", class: "btn btn-outline" }, "返回选题"));

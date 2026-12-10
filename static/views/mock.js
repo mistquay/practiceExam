@@ -1,8 +1,9 @@
-// 模拟考试：默认按「我的大纲」一键开考；从题库页带来科目时按所选科目组卷。原自由组卷收进「自定义组卷」。
+// 模拟考试：默认按「我的考试范围」一键开考，范围内的标黄必答题每次都会带上；从题库页带来文件时按所选文件组卷。
+// 原自由组卷收进「自定义组卷」。
 import { post, requestWithMeta } from "../api/http.js";
 import { getDimension } from "../api/banks.js";
 import { loadProfile, profileLabel } from "../state/profile.js";
-import { scopeParams, syllabusScope } from "../components/scope.js";
+import { scopeParams, myScope } from "../components/scope.js";
 import { TYPES } from "../components/self-test-counts.js";
 import { renderSelfTestPicker } from "./self-test-picker.js";
 import { h, mount, loading, errorBox } from "../components/dom.js";
@@ -18,8 +19,8 @@ export async function render(view, { navigate, query }) {
   try { data = await loadProfile(); } catch (err) { mount(view, errorBox(err)); return; }
   const subjectIds = query.getAll("subject_ids").map(Number).filter(Boolean);
   const scope = subjectIds.length
-    ? { bankId: data.bank_id, subjectIds, person: query.get("person") || data.profile?.person_category || null }
-    : syllabusScope(data);
+    ? { bankId: data.bank_id, subjectIds }
+    : myScope(data);
 
   const quick = h("section", { class: "card plan", "aria-labelledby": "mock-title" });
   const custom = h("details", { class: "card disclosure", ontoggle: openCustom },
@@ -28,9 +29,9 @@ export async function render(view, { navigate, query }) {
     h("p", null, "非正式成绩，交卷后服务端判分；简答题由本人对照参考答案自评。"))), quick, custom);
 
   if (!scope) {
-    mount(quick, h("h2", { class: "card-title", id: "mock-title" }, "按大纲模拟考试"),
-      h("p", { class: "hint" }, "先设置你的学习方向，系统才能按大纲组卷。"),
-      h("div", { class: "actions" }, h("button", { type: "button", class: "btn btn-primary", onclick: () => navigate("/?setup=1") }, "设置学习方向")));
+    mount(quick, h("h2", { class: "card-title", id: "mock-title" }, "按考试范围模拟考试"),
+      h("p", { class: "hint" }, "先设置你的考试范围，系统才能按范围组卷。"),
+      h("div", { class: "actions" }, h("button", { type: "button", class: "btn btn-primary", onclick: () => navigate("/?setup=1") }, "设置考试范围")));
     return;
   }
 
@@ -41,13 +42,13 @@ export async function render(view, { navigate, query }) {
   const counts = Object.fromEntries(TYPES.map((t) => [t, Math.min(PLAN[t], inventory[t] || 0)]));
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const planned = Object.values(PLAN).reduce((a, b) => a + b, 0);
-  const label = subjectIds.length ? `所选 ${subjectIds.length} 个科目` : profileLabel(data);
+  const label = subjectIds.length ? `所选 ${subjectIds.length} 个题库文件` : profileLabel(data);
   const start = h("button", { type: "button", class: "btn btn-primary btn-lg", disabled: total === 0, onclick: begin },
     `开始考试 · ${total} 题 / ${DURATION} 分钟`);
 
   mount(quick,
-    h("h2", { class: "card-title", id: "mock-title" }, subjectIds.length ? "按所选科目模拟考试" : "按大纲模拟考试"),
-    h("p", { class: "plan-lead" }, "范围：", h("b", null, label), "。随机抽题，总分 100 分，60 分及格。"),
+    h("h2", { class: "card-title", id: "mock-title" }, subjectIds.length ? "按所选文件模拟考试" : "按考试范围模拟考试"),
+    h("p", { class: "plan-lead" }, "范围：", h("b", null, label), "。范围内的标黄必答题每次都会抽到，其余随机抽题；总分 100 分，60 分及格。"),
     h("div", { class: "kpis", style: "padding:0;margin-top:1rem;grid-template-columns:repeat(auto-fit,minmax(120px,1fr))" },
       TYPES.filter((t) => PLAN[t]).map((t) => h("div", { class: "kpi" }, h("span", { class: "k" }, t),
         h("span", { class: "v" }, counts[t], h("small", null, "题")),
@@ -56,7 +57,7 @@ export async function render(view, { navigate, query }) {
       ? h("p", { class: "alert alert-warning", style: "margin-top:1rem" }, `范围内题量不足 ${planned} 题，将按现有 ${total} 题组卷。`) : null,
     total === 0 ? h("p", { class: "alert alert-warning", style: "margin-top:1rem" }, "范围内没有可自动判分的题，请换个范围或用自定义组卷。") : null,
     h("div", { class: "actions" }, start,
-      subjectIds.length ? h("a", { class: "btn btn-ghost", href: "#/mock" }, "改为按大纲") : null));
+      subjectIds.length ? h("a", { class: "btn btn-ghost", href: "#/mock" }, "改为按考试范围") : null));
 
   async function begin() {
     if (!window.confirm(`开始模拟考试？共 ${total} 题，限时 ${DURATION} 分钟。`)) return;

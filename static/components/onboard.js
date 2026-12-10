@@ -1,59 +1,84 @@
-// 首次选方向：人员类别 → 专业自选（通用部分 + 一个子专业）。也用于之后「切换方向」。
+// 设置我的考试范围：人员题库 → 子专业（通用部分自动包含），实时显示范围内的题库文件数与题数。也用于之后「修改范围」。
 import { h, mount } from "./dom.js";
 import { toastError } from "./toast.js";
-import { saveProfile, shortSubject } from "../state/profile.js";
+import { saveProfile } from "../state/profile.js";
+import { getScopePreview } from "../api/catalog.js";
 
-const PERSON_HINT = {
-  "重点人员": "必学科目 + 专业自选",
-  "一线人员": "必学科目 + 专业自选",
-  "专业管理人员": "必学科目 + 专业自选",
-  "领导人员": "固定科目，无需选专业",
-};
+const MAIN = ["重点人员", "一线人员"];
+const MAIN_DOMAIN = "配电安规";
+const DEFAULT_SPECIALTY = "pd_live";
 
 export function renderOnboard(box, { data, onDone, onCancel }) {
   const current = data.profile;
   let person = current?.person_category || null;
-  let elective = current?.elective_subject_id ?? null;
-  const personBox = h("div", { class: "choice-grid", role: "group", "aria-label": "人员类别" });
-  const electiveStep = h("div", { class: "step" });
+  let specialty = current?.specialty_code ?? null;
+  const personBox = h("div", { class: "choice-grid", role: "group", "aria-label": "人员题库" });
+  const more = h("details", { class: "more" }, h("summary", null, "更多"));
+  const moreBox = h("div", { class: "choice-grid", role: "group", "aria-label": "其他人员题库" });
+  more.append(moreBox);
+  const specialtyStep = h("div", { class: "step" });
+  const summary = h("p", { class: "scope-sum", role: "status", "aria-live": "polite" });
   const status = h("p", { class: "form-message", role: "alert" });
-  const save = h("button", { type: "button", class: "btn btn-primary btn-lg", onclick: submit }, "保存并开始");
+  const save = h("button", { type: "button", class: "btn btn-primary btn-lg", onclick: submit }, "保存");
 
   const electivesOf = (p) => data.options.find((o) => o.person_category === p)?.electives || [];
+  const others = data.options.map((o) => o.person_category).filter((p) => !MAIN.includes(p));
+  if (others.includes(person)) more.open = true;
 
-  function choice(pressed, title, sub, onclick) {
-    return h("button", { type: "button", class: "choice", "aria-pressed": String(pressed), onclick },
-      h("b", null, title), sub ? h("small", null, sub) : null);
+  function choice(pressed, title, onclick) {
+    return h("button", { type: "button", class: "choice", "aria-pressed": String(pressed), onclick }, h("b", null, title));
+  }
+
+  function pickPerson(p) {
+    person = p;
+    const electives = electivesOf(p);
+    if (!electives.some((e) => e.code === specialty)) {
+      specialty = electives.some((e) => e.code === DEFAULT_SPECIALTY) ? DEFAULT_SPECIALTY : null;
+    }
+    draw();
   }
 
   function draw() {
-    mount(personBox, data.options.map((o) => choice(o.person_category === person, o.person_category,
-      PERSON_HINT[o.person_category] || "", () => {
-        if (person !== o.person_category) elective = null;
-        person = o.person_category;
-        draw();
-      })));
+    mount(personBox, MAIN.map((p) => choice(p === person, p, () => pickPerson(p))));
+    mount(moreBox, others.map((p) => choice(p === person, p, () => pickPerson(p))));
     const electives = person ? electivesOf(person) : [];
-    electiveStep.hidden = !electives.length;
+    specialtyStep.hidden = !electives.length;
     if (electives.length) {
-      const domains = [...new Set(electives.map((e) => e.domain || "其他"))];
-      mount(electiveStep,
-        h("h2", null, "2. 选择你的专业"),
-        h("p", { class: "hint" }, "同一领域的「通用部分」会自动加入大纲。"),
-        domains.map((d) => h("div", { class: "step", style: "margin-top:0.5rem" },
-          h("div", { class: "hint" }, d),
-          h("div", { class: "choice-grid", role: "group", "aria-label": d },
-            electives.filter((e) => (e.domain || "其他") === d).map((e) =>
-              choice(e.id === elective, shortSubject(e.name), null, () => { elective = e.id; draw(); }))))));
+      const domains = [...new Set(electives.map((e) => e.domain))];
+      const group = (d) => h("div", { class: "choice-grid", role: "group", "aria-label": d },
+        electives.filter((e) => e.domain === d).map((e) => choice(e.code === specialty, e.name, () => { specialty = e.code; draw(); })));
+      const rest = domains.filter((d) => d !== MAIN_DOMAIN);
+      const restOpen = rest.some((d) => electives.some((e) => e.domain === d && e.code === specialty));
+      mount(specialtyStep,
+        h("h2", null, "2. 专业"),
+        h("p", { class: "hint" }, `${MAIN_DOMAIN}通用部分自动包含，再选 1 个子专业。`),
+        domains.includes(MAIN_DOMAIN) ? group(MAIN_DOMAIN) : null,
+        rest.length ? h("details", { class: "more", open: restOpen }, h("summary", null, "其它领域"),
+          rest.map((d) => h("div", { class: "step" }, h("div", { class: "hint" }, d), group(d)))) : null);
     }
-    save.disabled = !person || (electives.length > 0 && elective == null);
+    const ready = !!person && (!electives.length || specialty != null);
+    save.disabled = !ready;
     status.textContent = "";
+    preview(ready);
+  }
+
+  let request = 0;
+  async function preview(ready) {
+    const id = ++request;
+    if (!ready) { summary.textContent = "选好人员题库和专业后，这里会显示你的考试范围。"; return; }
+    summary.textContent = "正在统计考试范围…";
+    try {
+      const s = await getScopePreview({ bankId: data.bank_id, personCategory: person, specialtyCode: specialty });
+      if (id !== request) return;
+      mount(summary, "你的考试范围：", h("b", { class: "num" }, s.file_count), " 个题库文件 · 共 ",
+        h("b", { class: "num" }, s.question_count), " 题");
+    } catch (err) { if (id === request) summary.textContent = `范围统计失败：${err.message}`; }
   }
 
   async function submit() {
     save.disabled = true;
     try {
-      await saveProfile(person, electivesOf(person).length ? elective : null);
+      await saveProfile(person, electivesOf(person).length ? specialty : null);
       onDone();
     } catch (err) {
       status.textContent = err.message;
@@ -63,10 +88,10 @@ export function renderOnboard(box, { data, onDone, onCancel }) {
   }
 
   mount(box, h("section", { class: "card onboard", "aria-labelledby": "onboard-title" },
-    h("h1", { id: "onboard-title" }, current ? "切换学习方向" : "先选一下你的学习方向"),
-    h("p", { class: "hint" }, "系统按公司下发的考试大纲为你整理要学的科目。之后可以随时在右上角切换。"),
-    h("div", { class: "step" }, h("h2", null, "1. 你的人员类别"), personBox),
-    electiveStep,
+    h("h1", { id: "onboard-title" }, current ? "修改我的考试范围" : "设置我的考试范围"),
+    h("div", { class: "step" }, h("h2", null, "1. 人员题库"), personBox, others.length ? more : null),
+    specialtyStep,
+    summary,
     status,
     h("div", { class: "actions" }, save,
       onCancel ? h("button", { type: "button", class: "btn btn-ghost", onclick: onCancel }, "取消") : null)));

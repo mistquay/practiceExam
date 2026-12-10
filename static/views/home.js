@@ -1,5 +1,5 @@
-// 学习台：按「我的方向」展示大纲进度、继续练习、学习概况、快速练习与最近模拟考试。
-// 未设置方向（或 ?setup=1）时先引导选择方向。
+// 学习台：按「我的考试范围」展示进度、继续练习、学习概况、快速练习与最近模拟考试。
+// 未设置范围（或 ?setup=1）时先引导设置。
 import { getCatalog, getOverview } from "../api/catalog.js";
 import { fetchPracticeFilters } from "../api/practice.js";
 import { listMyExams } from "../api/exam.js";
@@ -7,7 +7,7 @@ import { loadProfile, profileLabel } from "../state/profile.js";
 import { loadPracticeDraft, clearPracticeDraft } from "../state/practice-draft.js";
 import { getUser } from "../state/session.js";
 import { renderOnboard } from "../components/onboard.js";
-import { scopeParams, syllabusScope, practicePath } from "../components/scope.js";
+import { scopeParams, myScope, practicePath } from "../components/scope.js";
 import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
 import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
 
@@ -23,19 +23,19 @@ export async function render(view, { navigate, query }) {
     return;
   }
 
-  const scope = syllabusScope(data);
+  const scope = myScope(data);
   let catalog, overview;
   try { [catalog, overview] = await Promise.all([getCatalog(data.bank_id), getOverview(data.bank_id)]); }
   catch (err) { mount(view, errorBox(err)); return; }
-  if (!catalog.syllabus_subject_ids) {
-    // 题库重导后原专业已不存在：重新选择
+  if (!catalog.scope) {
+    // 题库重导后原专业已不存在：重新设置
     renderOnboard(view, { data, onDone: () => navigate("/") });
     return;
   }
 
-  const person = data.profile.person_category;
-  const rows = outlineRows(catalog, person);
-  const totals = rows.reduce((a, r) => ({ n: a.n + r.n, done: a.done + r.practiced }), { n: 0, done: 0 });
+  const rows = outlineRows(catalog);
+  const n = catalog.scope.question_count;
+  const totals = { n, done: Math.min(n, rows.reduce((a, r) => a + r.practiced, 0)) };
   const tip = h("div", { class: "tip", role: "tooltip" });
   const outlineBody = h("tbody");
   const quickCounts = {};
@@ -56,7 +56,7 @@ export async function render(view, { navigate, query }) {
   document.body.append(tip); // 悬浮提示按视口定位，挂到 body
   fillQuickCounts();
 
-  /* ---------- 大纲进度 ---------- */
+  /* ---------- 考试范围进度 ---------- */
   function planCard() {
     const name = getUser()?.name || "";
     const pct = totals.n ? Math.round(totals.done / totals.n * 100) : 0;
@@ -68,12 +68,12 @@ export async function render(view, { navigate, query }) {
         h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })))
       : h("button", { type: "button", class: "resume",
         onclick: () => navigate(practicePath(scope, { source: "unpracticed", count: 20 })) },
-        h("span", null, h("small", null, "从大纲里没做过的题开始"), h("b", null, "开始练习 · 20 题")),
+        h("span", null, h("small", null, "从范围内没做过的题开始"), h("b", null, "开始练习 · 20 题")),
         h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })));
     return h("section", { class: "card plan", "aria-labelledby": "plan-title" },
       h("h1", { id: "plan-title" }, `${greeting()}${name ? `，${name}` : ""}`),
-      h("p", { class: "plan-lead" }, "你的方向是 ", h("b", null, profileLabel(data)), "。大纲共 ",
-        h("b", { class: "num" }, rows.length), " 个科目、", h("b", { class: "num" }, totals.n), " 道题，已练 ",
+      h("p", { class: "plan-lead" }, "你的考试范围是 ", h("b", null, profileLabel(data)), "：共 ",
+        h("b", { class: "num" }, rows.length), " 个题库文件、", h("b", { class: "num" }, totals.n), " 道题，已练 ",
         h("b", { class: "num" }, totals.done), " 道，还有 ", h("b", { class: "num" }, totals.n - totals.done), " 道没做过。"),
       h("div", { class: "strip-wrap" },
         h("div", { class: "strip-top" },
@@ -86,7 +86,7 @@ export async function render(view, { navigate, query }) {
       h("div", { class: "actions" }, resume,
         draft ? h("button", { type: "button", class: "btn btn-ghost btn-sm",
           onclick: () => { clearPracticeDraft(); navigate("/"); } }, "结束上次练习") : null,
-        h("button", { type: "button", class: "btn btn-outline", onclick: () => navigate("/mock") }, "按大纲模拟考试")));
+        h("button", { type: "button", class: "btn btn-outline", onclick: () => navigate("/mock") }, "按考试范围模拟考试")));
   }
 
   function bigOnes() {
@@ -99,7 +99,7 @@ export async function render(view, { navigate, query }) {
   }
 
   function strip() {
-    return h("div", { class: "strip", role: "list", "aria-label": "大纲科目进度，每段宽度按题量" },
+    return h("div", { class: "strip", role: "list", "aria-label": "考试范围内各题库文件进度，每段宽度按题量" },
       orderedRows().map((r) => {
         const st = progressState(r);
         const text = `${r.name}：已练 ${r.practiced} / ${r.n} 题${r.practiced ? `，正确率 ${r.accuracy}%` : ""}，${STATE_TEXT[st]}`;
@@ -121,7 +121,7 @@ export async function render(view, { navigate, query }) {
     const restN = rest.reduce((a, r) => a + r.n, 0);
     return h("div", { class: "strip-scale", "aria-hidden": "true" },
       big.sort((a, b) => b.n - a.n).map((r) => h("span", { style: `flex:${r.n} 1 0` }, `${r.name.replace("-", " ")} · ${r.n} 题`)),
-      rest.length ? h("span", { style: `flex:${restN} 1 0` }, `其余 ${rest.length} 个科目 · ${restN} 题`) : null);
+      rest.length ? h("span", { style: `flex:${restN} 1 0` }, `其余 ${rest.length} 个文件 · ${restN} 题`) : null);
   }
 
   function showTip(el, title, body) {
@@ -144,19 +144,19 @@ export async function render(view, { navigate, query }) {
     row.classList.add("flash");
   }
 
-  /* ---------- 我的大纲表 ---------- */
+  /* ---------- 考试范围文件表 ---------- */
   function outlineCard() {
     let filter = "all";
     const counts = { all: rows.length, todo: rows.filter((r) => r.practiced < r.n).length,
       weak: rows.filter((r) => progressState(r) === "weak").length };
-    const seg = h("div", { class: "seg", role: "group", "aria-label": "筛选大纲科目" },
+    const seg = h("div", { class: "seg", role: "group", "aria-label": "筛选题库文件" },
       [["all", "全部"], ["todo", "未完成"], ["weak", "薄弱"]].map(([key, label]) =>
         h("button", { type: "button", "aria-pressed": String(key === filter),
           onclick: (e) => { filter = key; seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); draw(); } },
           `${label} ${counts[key]}`)));
     function draw() {
       const list = rows.filter((r) => filter === "all" || (filter === "todo" ? r.practiced < r.n : progressState(r) === "weak"));
-      const groups = [["core", "必学科目"], ["elective", "专业自选"]];
+      const groups = [["core", "必考"], ["elective", "专业"]];
       const trs = [];
       for (const [kind, label] of groups) {
         const part = list.filter((r) => r.kind === kind);
@@ -165,13 +165,13 @@ export async function render(view, { navigate, query }) {
         part.forEach((r) => trs.push(outlineRow(r)));
       }
       mount(outlineBody, trs.length ? trs
-        : h("tr", null, h("td", { colspan: 6 }, h("div", { class: "empty" }, h("b", null, "没有符合条件的科目"), "换个筛选看看。"))));
+        : h("tr", null, h("td", { colspan: 6 }, h("div", { class: "empty" }, h("b", null, "没有符合条件的题库文件"), "换个筛选看看。"))));
     }
     draw();
     return h("section", { class: "card", "aria-labelledby": "outline-title" },
-      h("div", { class: "row-between" }, h("h2", { class: "card-title", id: "outline-title" }, "我的大纲"), seg),
+      h("div", { class: "row-between" }, h("h2", { class: "card-title", id: "outline-title" }, "我的考试范围"), seg),
       h("div", { class: "table-scroll" }, h("table", { class: "otable" },
-        h("thead", null, h("tr", null, h("th", null, "科目"), h("th", { class: "hide-s" }, "分类"),
+        h("thead", null, h("tr", null, h("th", null, "题库文件"), h("th", { class: "hide-s" }, "分类"),
           h("th", { class: "r" }, "题数"), h("th", { class: "col-prog" }, "进度"),
           h("th", { class: "r hide-s" }, "正确率"), h("th", { class: "r" }, h("span", { class: "sr-only" }, "操作")))),
         outlineBody)));
@@ -181,10 +181,10 @@ export async function render(view, { navigate, query }) {
     const st = progressState(r);
     const pct = r.n ? r.practiced / r.n * 100 : 0;
     const finished = r.practiced >= r.n;
-    const go = () => navigate(practicePath({ bankId: data.bank_id, subjectIds: [r.id], person },
+    const go = () => navigate(practicePath({ bankId: data.bank_id, subjectIds: [r.id] },
       finished ? { source: "all", order: "random", count: 20 } : { source: "unpracticed", count: 20 }));
     return h("tr", { "data-id": r.id },
-      h("td", null, h("span", { class: "nm" }, r.name), " ",
+      h("td", null, r.code ? h("span", { class: "num code" }, r.code) : null, " ", h("span", { class: "nm" }, r.name), " ",
         st === "weak" ? h("span", { class: "tag weak" }, "需加强") : st === "done" ? h("span", { class: "tag done" }, "已掌握") : null),
       h("td", { class: "hide-s" }, h("span", { class: "tag" }, r.category)),
       h("td", { class: "r num" }, r.n),
@@ -216,10 +216,10 @@ export async function render(view, { navigate, query }) {
 
   function quickCard() {
     const items = [
-      ["wrong", "错题复习", "大纲内答错过的题", "ic-warn", "redo", { source: "wrong", order: "random", count: 20 }],
-      ["protected", "保命题专项", "大纲内标为保命题的题", "ic-ok", "shield", { tags: ["protected"], order: "random", count: 20 }],
-      ["unpracticed", "只练新题", "大纲内还没做过的", "ic-primary", "plus", { source: "unpracticed", count: 20 }],
-      ["random", "随机 20 题", "从整个大纲随机抽", "ic-plain", "shuffle", { order: "random", count: 20 }],
+      ["wrong", "错题复习", "范围内答错过的题", "ic-warn", "redo", { source: "wrong", order: "random", count: 20 }],
+      ["protected", "保命题专项", "范围内标为保命题的题", "ic-ok", "shield", { tags: ["protected"], order: "random", count: 20 }],
+      ["unpracticed", "只练新题", "范围内还没做过的", "ic-primary", "plus", { source: "unpracticed", count: 20 }],
+      ["random", "随机 20 题", "从整个范围随机抽", "ic-plain", "shuffle", { order: "random", count: 20 }],
     ];
     return h("section", { class: "card", "aria-labelledby": "quick-title" },
       h("h2", { class: "card-title", id: "quick-title" }, "快速练习"),
@@ -248,7 +248,7 @@ export async function render(view, { navigate, query }) {
   function examCard() {
     const exams = overview.recent_exams.filter((e) => e.score != null);
     const body = exams.length ? examChart(exams)
-      : h("p", { class: "hint" }, "还没有完成过模拟考试。按大纲开考一次，看看自己的水平。");
+      : h("p", { class: "hint" }, "还没有完成过模拟考试。按考试范围开考一次，看看自己的水平。");
     return h("section", { class: "card", "aria-labelledby": "exam-title" },
       h("div", { class: "row-between" }, h("h2", { class: "card-title", id: "exam-title" }, "最近模拟考试"),
         h("span", { class: "tag" }, "及格线 60")),
@@ -284,12 +284,10 @@ export async function render(view, { navigate, query }) {
 
 /* ---------- 工具 ---------- */
 
-function outlineRows(catalog, person) {
-  const ids = new Set(catalog.syllabus_subject_ids);
-  return catalog.subjects.filter((s) => ids.has(s.id)).map((s) => {
-    const v = s.persons.find((p) => p.person_category === person) || { count: s.total, kind: "core", ...s };
-    return { id: s.id, name: s.name, category: s.category, kind: v.kind || "core", ...subjectProgress(v.count, v) };
-  });
+function outlineRows(catalog) {
+  return catalog.subjects.filter((s) => s.in_scope).map((s) => ({
+    id: s.id, code: s.code, name: s.name, category: s.category, kind: s.kind, ...subjectProgress(s.total, s),
+  }));
 }
 
 function greeting() {

@@ -21,9 +21,9 @@ export async function loadProfile({ force = false } = {}) {
   return pending;
 }
 
-export async function saveProfile(personCategory, electiveSubjectId) {
+export async function saveProfile(personCategory, specialtyCode) {
   const current = await loadProfile();
-  const saved = await api.saveProfile({ bankId: current.bank_id, personCategory, electiveSubjectId });
+  const saved = await api.saveProfile({ bankId: current.bank_id, personCategory, specialtyCode });
   cache = { ...current, profile: saved.profile };
   emit();
   return cache;
@@ -34,17 +34,16 @@ export function clearProfile() {
   emit();
 }
 
-/** 「一线人员 · 配电带电专业」这样的短标签 */
+/** 子专业显示名，如 pd_live →「配电带电」 */
+export function specialtyName(data, person, code) {
+  const electives = data?.options?.find((o) => o.person_category === person)?.electives || [];
+  return electives.find((e) => e.code === code)?.name || "";
+}
+
+/** 「重点人员 · 配电带电」这样的短标签 */
 export function profileLabel(data = cache) {
   const p = data?.profile;
   if (!p) return "";
-  const electives = data.options?.find((o) => o.person_category === p.person_category)?.electives || [];
-  const e = electives.find((x) => x.id === p.elective_subject_id);
-  return e ? `${p.person_category} · ${shortSubject(e.name)}` : p.person_category;
-}
-
-/** 「配电安规-配电带电专业」→「配电带电专业」，非专业安规保持原名 */
-export function shortSubject(name) {
-  const i = name.indexOf("-");
-  return i > 0 ? name.slice(i + 1) : name;
+  const name = specialtyName(data, p.person_category, p.specialty_code);
+  return name ? `${p.person_category} · ${name}` : p.person_category;
 }

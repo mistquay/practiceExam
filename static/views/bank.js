@@ -1,16 +1,16 @@
-// 题库：按分类浏览科目卡片，点开看详情，勾选多个科目组合练习或组卷。原自由筛选收进「高级筛选」。
+// 题库：以题库文件为主层级。「我的考试范围」按必考 / 专业分组，「其他题库文件」标注不在范围；
+// 点文件名看详情，勾选多个文件组合练习或组卷。原自由筛选收进「高级筛选」。
 import { getCatalog } from "../api/catalog.js";
 import { fetchPracticeFilters } from "../api/practice.js";
 import { getDimension } from "../api/banks.js";
-import { loadProfile } from "../state/profile.js";
+import { loadProfile, profileLabel, specialtyName } from "../state/profile.js";
 import { createSubjectDrawer } from "../components/subject-drawer.js";
 import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
-import { scopeParams, practicePath, mockPath } from "../components/scope.js";
+import { scopeParams, myScope, practicePath, mockPath } from "../components/scope.js";
 import { renderPracticePicker } from "./practice-picker.js";
 import { h, mount, loading, errorBox } from "../components/dom.js";
 
-const PERSONS = [["", "全部"], ["一线人员", "一线"], ["重点人员", "重点"], ["专业管理人员", "专业管理"], ["领导人员", "领导"]];
-const TYPE_CLASS = [["单选题", "t-single"], ["多选题", "t-multi"], ["判断题", "t-judge"], ["简答题", "t-short"]];
+const CATEGORY_ORDER = ["方针与法规", "公司制度", "年度部署", "事故警示", "专业安规"];
 
 export async function render(view, { navigate }) {
   mount(view, loading("正在加载题库…"));
@@ -21,140 +21,140 @@ export async function render(view, { navigate }) {
   } catch (err) { mount(view, errorBox(err)); return; }
 
   const bankId = data.bank_id;
-  const myPerson = data.profile?.person_category || "";
-  const mine = new Set(catalog.syllabus_subject_ids || []);
-  const state = { cat: "", dom: "", person: "", mine: false, q: "" };
+  const scope = catalog.scope ? myScope(data) : null;
+  const mine = catalog.subjects.filter((s) => s.in_scope);
+  const other = catalog.subjects.filter((s) => !s.in_scope);
+  const state = { tab: scope ? "mine" : "other", q: "" };
   const selected = new Set();
   const byId = new Map(catalog.subjects.map((s) => [s.id, s]));
 
-  // 题量与进度按「人员版本」统计：选了人员按该人员，否则按我的方向；不在该人员目录里的科目取全部题
-  const versionPerson = () => state.person || myPerson;
-  function version(s) {
-    const p = s.persons.find((x) => x.person_category === versionPerson());
-    return subjectProgress(p ? p.count : s.total, p || s);
-  }
-
-  const rail = h("nav", { class: "card rail", "aria-label": "科目分类" });
-  const cards = h("div", { class: "cards" });
-  const metaCount = h("span", { role: "status" });
-  const metaVersion = h("span");
+  const tbody = h("tbody");
   const dockTitle = h("b");
   const dockNames = h("small");
   const dockBtns = [
-    h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => { selected.clear(); drawCards(); drawDock(); } }, "清空"),
-    h("button", { type: "button", class: "btn btn-outline", onclick: () => navigate(mockPath(selScope())) }, "组卷考试"),
-    h("button", { type: "button", class: "btn btn-primary", onclick: () => navigate(practicePath(selScope(), { count: 20 })) }, "开始练习"),
+    h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => { selected.clear(); drawRows(); drawDock(); } }, "清空"),
+    h("button", { type: "button", class: "btn btn-outline", onclick: () => navigate(mockPath(selScope())) }, "按所选组卷"),
+    h("button", { type: "button", class: "btn btn-primary", onclick: () => navigate(practicePath(selScope(), { count: 20 })) }, "组合练习"),
   ];
-  const dock = h("div", { class: "dock", role: "region", "aria-label": "已选科目", "aria-hidden": "true" },
+  const dock = h("div", { class: "dock", role: "region", "aria-label": "已选题库文件", "aria-hidden": "true" },
     h("div", { class: "sum" }, dockTitle, dockNames), dockBtns);
   const drawer = createSubjectDrawer({
-    onStart: (s, opts) => navigate(practicePath({ bankId, subjectIds: [s.id], person: versionPerson() }, opts)),
-    onToggleSelect: (s) => { selected.has(s.id) ? selected.delete(s.id) : selected.add(s.id); drawCards(); drawDock(); },
+    onStart: (s, opts) => navigate(practicePath({ bankId, subjectIds: [s.id] }, opts)),
+    onToggleSelect: (s) => { selected.has(s.id) ? selected.delete(s.id) : selected.add(s.id); drawRows(); drawDock(); },
   });
-  const search = h("input", { class: "input", type: "search", id: "bank-search", placeholder: "搜科目，如：两票、带电",
-    oninput: () => { state.q = search.value.trim(); drawCards(); } });
-  const personSeg = h("div", { class: "seg", role: "group", "aria-label": "按人员类别筛选" },
-    PERSONS.map(([value, label]) => h("button", { type: "button", "aria-pressed": String(value === state.person),
-      onclick: (e) => {
-        state.person = value;
-        personSeg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
-        drawAll();
-      } }, label)));
-  const mineSwitch = h("input", { type: "checkbox", id: "bank-mine", disabled: !mine.size,
-    onchange: () => { state.mine = mineSwitch.checked; drawAll(); } });
+  const search = h("input", { class: "input", type: "search", id: "bank-search", placeholder: "搜文件名或编号，如：两票、30-4",
+    oninput: () => { state.q = search.value.trim(); drawRows(); } });
+  const tabs = h("div", { class: "seg", role: "group", "aria-label": "题库文件范围" },
+    [["mine", `我的考试范围 ${mine.length}`], ["other", `其他题库文件 ${other.length}`]].map(([key, label]) =>
+      h("button", { type: "button", "aria-pressed": String(key === state.tab), disabled: key === "mine" && !scope,
+        onclick: (e) => {
+          state.tab = key;
+          tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+          drawRows();
+        } }, label)));
   const advanced = h("details", { class: "card disclosure", ontoggle: openAdvanced },
     h("summary", null, "高级筛选：按标签、原始来源文件、题型自由组合"));
 
   mount(view,
     h("div", { class: "page-head" },
-      h("div", null, h("h1", null, "题库"),
-        h("p", null, h("span", { class: "num" }, catalog.subjects.length), " 个科目，同一道题出现在多个文件里只算一次")),
+      h("div", null, h("h1", null, "题库"), scopeLine()),
       h("div", { class: "row-inline", style: "margin:0" },
-        h("label", { class: "search" }, h("span", { class: "sr-only" }, "搜索科目"), h("span", { class: "icon" }), search),
-        personSeg,
-        h("label", { class: "switch" }, mineSwitch, "只看我的大纲"))),
-    h("div", { class: "bank" },
-      rail,
-      h("section", { "aria-label": "科目列表" },
-        h("div", { class: "grid-meta" }, metaCount, metaVersion),
-        cards,
-        advanced)));
+        h("label", { class: "search" }, h("span", { class: "sr-only" }, "搜索题库文件"), h("span", { class: "icon" }), search),
+        tabs)),
+    h("section", { class: "card bank-list", "aria-label": "题库文件列表" },
+      h("div", { class: "table-scroll" }, h("table", { class: "otable" },
+        h("thead", null, h("tr", null, h("th", null, h("span", { class: "sr-only" }, "选择")), h("th", null, "编号"),
+          h("th", null, "题库文件"), h("th", { class: "hide-s" }, "分类"), h("th", { class: "r" }, "题数"),
+          h("th", { class: "col-prog" }, "进度"), h("th", { class: "r" }, h("span", { class: "sr-only" }, "操作")))),
+        tbody))),
+    advanced);
   // 浮层挂到 body：页面容器的入场动画会成为 fixed 元素的定位参照，且不能盖住顶栏
   const overlays = [dock, ...drawer.elements];
   document.body.append(...overlays);
-  drawAll();
+  drawRows();
 
-  /* ---------- 分类栏 ---------- */
-  function baseList() {
-    return catalog.subjects.filter((s) =>
-      (!state.person || s.persons.some((p) => p.person_category === state.person)) && (!state.mine || mine.has(s.id)));
+  function scopeLine() {
+    if (!scope) {
+      return h("p", null, "还没有设置考试范围。",
+        h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => navigate("/?setup=1") }, "设置考试范围"));
+    }
+    const done = mine.reduce((a, s) => a + s.practiced, 0);
+    return h("p", null, h("b", null, profileLabel(data)), " · ", h("span", { class: "num" }, catalog.scope.file_count),
+      " 个文件 · ", h("span", { class: "num" }, catalog.scope.question_count), " 题 · 已练 ",
+      h("span", { class: "num" }, `${Math.min(done, catalog.scope.question_count)}/${catalog.scope.question_count}`), " ",
+      h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => navigate("/?setup=1") }, "修改范围"));
   }
 
-  function drawRail() {
-    const base = baseList();
-    const btn = (label, n, pressed, cat, dom = "") => h("button", { type: "button", "aria-pressed": String(pressed),
-      onclick: () => { state.cat = cat; state.dom = dom; drawAll(); } }, h("span", null, label), h("span", { class: "c" }, n));
-    const items = [h("h2", null, "分类"), btn("全部科目", base.length, !state.cat, "")];
-    for (const c of catalog.categories) {
-      const list = base.filter((s) => s.category === c.name);
+  /* ---------- 文件列表 ---------- */
+  function match(s) {
+    return !state.q || s.name.includes(state.q) || (s.code || "").startsWith(state.q);
+  }
+
+  function groups() {
+    if (state.tab === "mine") {
+      const p = data.profile;
+      const name = specialtyName(data, p.person_category, p.specialty_code);
+      return [
+        [`必考 · ${p.person_category}题库`, mine.filter((s) => s.kind === "core")],
+        [`专业 · ${name || "所选专业"}`, mine.filter((s) => s.kind === "elective")],
+      ];
+    }
+    return CATEGORY_ORDER.map((c) => [`${c} · 不在你的考试范围`, other.filter((s) => s.category === c)]);
+  }
+
+  function drawRows() {
+    const trs = [];
+    for (const [label, all] of groups()) {
+      const list = all.filter(match);
       if (!list.length) continue;
-      items.push(btn(c.name, list.length, state.cat === c.name && !state.dom, c.name));
-      const domains = [...new Set(list.map((s) => s.domain).filter(Boolean))];
-      if (state.cat === c.name && domains.length > 1) {
-        items.push(h("div", { class: "sub" }, domains
-          .map((d) => [d, list.filter((s) => s.domain === d).length]).sort((a, b) => b[1] - a[1])
-          .map(([d, n]) => btn(d, n, state.dom === d, c.name, d))));
-      }
+      const n = list.reduce((a, s) => a + s.total, 0);
+      trs.push(h("tr", { class: "grp" }, h("td", { colspan: 7 }, `${label}（${list.length} 个文件，${n} 题）`)));
+      list.forEach((s) => trs.push(row(s)));
     }
-    mount(rail, items);
+    if (state.tab === "mine" && !state.q) trs.push(...protectedRows());
+    mount(tbody, trs.length ? trs
+      : h("tr", null, h("td", { colspan: 7 }, h("div", { class: "empty" }, h("b", null, "没有找到相关题库文件"), "换个关键词再试。"))));
   }
 
-  /* ---------- 卡片 ---------- */
-  function visible() {
-    return baseList()
-      .filter((s) => (!state.cat || s.category === state.cat) && (!state.dom || s.domain === state.dom)
-        && (!state.q || s.name.includes(state.q)))
-      .sort((a, b) => (mine.has(b.id) - mine.has(a.id)) || a.sort_order - b.sort_order || b.total - a.total);
+  function row(s) {
+    const v = subjectProgress(s.total, s), st = progressState(v);
+    const box = h("input", { type: "checkbox", checked: selected.has(s.id), "aria-label": `选择 ${s.name}`,
+      onchange: () => { box.checked ? selected.add(s.id) : selected.delete(s.id); drawDock(); } });
+    const open = h("button", { type: "button", class: "nm link", onclick: (e) => drawer.open(s, v,
+      { selected: selected.has(s.id), from: e.currentTarget }) }, s.name);
+    const go = () => navigate(practicePath({ bankId, subjectIds: [s.id] },
+      v.practiced >= v.n ? { source: "all", order: "random", count: 20 } : { source: "unpracticed", count: 20 }));
+    return h("tr", null,
+      h("td", null, h("label", { class: "ck" }, box)),
+      h("td", { class: "num code" }, s.code || "—"),
+      h("td", null, open,
+        s.outlines.length ? h("small", { class: "sub" }, "含：", s.outlines.slice(0, 3).map(([o, n]) => `${o} ${n}`).join(" · "),
+          s.outlines.length > 3 ? ` 等 ${s.outlines.length} 项` : "") : null),
+      h("td", { class: "hide-s" }, h("span", { class: "tag" }, s.domain && s.category === "专业安规" ? s.domain : s.category)),
+      h("td", { class: "r num" }, s.total, s.protected ? h("small", { class: "sub" }, `保命 ${s.protected}`) : null),
+      h("td", null, h("div", { class: "prog" }, h("div", { class: `bar ${st}` }, h("i", { style: `width:${v.n ? v.practiced / v.n * 100 : 0}%` })),
+        h("span", { class: "num" }, v.practiced ? `${STATE_TEXT[st]} ${v.practiced}/${v.n}` : "未开始"))),
+      h("td", { class: "r" }, h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: go },
+        v.practiced === 0 ? "练习" : v.practiced >= v.n ? "复习" : "继续")));
   }
 
-  function drawCards() {
-    const list = visible();
-    metaCount.textContent = `显示 ${list.length} 个科目`;
-    metaVersion.textContent = versionPerson() ? `题量与进度按「${versionPerson()}」版本统计` : "勾选多个科目可组合练习";
-    if (!list.length) {
-      mount(cards, h("div", { class: "empty", style: "grid-column:1/-1" },
-        h("b", null, "没有找到相关科目"), "换个关键词，或切回「全部」人员再试。"));
-      return;
-    }
-    mount(cards, list.map(card));
-  }
-
-  function card(s) {
-    const v = version(s), st = progressState(v), sel = selected.has(s.id);
-    const title = s.domain && s.domain !== s.name
-      ? [h("span", { class: "dom" }, s.domain), " ", s.name.slice(s.domain.length + 1)] : s.name;
-    const box = h("input", { type: "checkbox", checked: sel, "aria-label": `选择 ${s.name}`,
-      onchange: () => { box.checked ? selected.add(s.id) : selected.delete(s.id); el.classList.toggle("sel", box.checked); drawDock(); } });
-    const open = h("button", { type: "button", onclick: (e) => drawer.open(s, v,
-      { selected: selected.has(s.id), from: e.currentTarget, versionLabel: versionPerson() && v.n !== s.total ? `${versionPerson()}版本` : "" }) }, title);
-    const el = h("article", { class: `subject${sel ? " sel" : ""}` },
-      h("div", { class: "subject-top" }, h("label", { class: "ck" }, box),
-        h("span", { class: "tags" }, mine.has(s.id) ? h("span", { class: "tag accent" }, "我的大纲") : null,
-          h("span", { class: "tag" }, s.category))),
-      h("h3", null, open),
-      h("div", { class: "stats" }, h("span", { class: "num" }, v.n), h("small", null, "道题"),
-        s.protected ? h("span", { class: "tag done" }, `保命 ${s.protected}`) : null),
-      h("div", { class: "types", "aria-hidden": "true" }, TYPE_CLASS.map(([t, cls]) =>
-        s.types[t] ? h("i", { class: cls, style: `flex:${s.types[t]}` }) : null)),
-      h("div", { class: "subject-foot" },
-        h("span", null, v.practiced ? `${STATE_TEXT[st]} · ${v.practiced}/${v.n}` : "未开始"),
-        v.practiced ? h("div", { class: `bar ${st}` }, h("i", { style: `width:${v.practiced / v.n * 100}%` })) : null));
-    return el;
+  function protectedRows() {
+    const cnt = h("span", { class: "num" }, "…");
+    const btn = h("button", { type: "button", class: "btn btn-ghost btn-sm", disabled: true,
+      onclick: () => navigate(practicePath(scope, { tags: ["protected"], order: "random", count: 20 })) }, "只练保命题");
+    fetchPracticeFilters({ ...scopeParams(scope), tags: ["protected"] })
+      .then((res) => { cnt.textContent = res.total; btn.disabled = res.total === 0; })
+      .catch(() => { cnt.textContent = "—"; });
+    return [
+      h("tr", { class: "grp" }, h("td", { colspan: 7 }, "专项（不另计题量）")),
+      h("tr", null, h("td", null), h("td", null), h("td", { colspan: 3 }, h("span", { class: "nm" }, "保命题"), " · 本范围内 ", cnt, " 题"),
+        h("td", null), h("td", { class: "r" }, btn)),
+    ];
   }
 
   /* ---------- 底部组合条 ---------- */
   function selScope() {
-    return { bankId, subjectIds: [...selected], person: versionPerson() };
+    return { bankId, subjectIds: [...selected] };
   }
 
   let dockRequest = 0;
@@ -164,17 +164,14 @@ export async function render(view, { navigate }) {
     dock.setAttribute("aria-hidden", String(!show));
     dockBtns.forEach((b) => { b.tabIndex = show ? 0 : -1; });
     if (!show) return;
-    const names = [...selected].map((id) => byId.get(id).name);
-    dockTitle.textContent = `已选 ${selected.size} 个科目`;
-    dockNames.textContent = names.join("、");
+    dockTitle.textContent = `已选 ${selected.size} 个文件`;
+    dockNames.textContent = [...selected].map((id) => byId.get(id).name).join("、");
     const id = ++dockRequest;
     try {
       const res = await fetchPracticeFilters(scopeParams(selScope()));
-      if (id === dockRequest) dockTitle.textContent = `已选 ${selected.size} 个科目 · ${res.total} 道题`;
+      if (id === dockRequest) dockTitle.textContent = `已选 ${selected.size} 个文件 · ${res.total} 道题`;
     } catch { /* 题数只是提示 */ }
   }
-
-  function drawAll() { drawRail(); drawCards(); drawDock(); }
 
   /* ---------- 高级筛选（原自由选题） ---------- */
   let advancedLoaded = false;

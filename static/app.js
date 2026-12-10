@@ -108,15 +108,15 @@ function renderChrome() {
   );
 }
 
-// 顶栏「我的方向」胶囊：方向加载或变化时更新；点击进入切换方向
+// 顶栏「我的考试范围」胶囊：范围加载或变化时更新；点击进入修改范围
 const dirLabel = h("span", { class: "t" });
-const dirChip = h("button", { type: "button", class: "chip-dir", hidden: true, title: "切换学习方向",
+const dirChip = h("button", { type: "button", class: "chip-dir", hidden: true, title: "修改考试范围",
   onclick: () => navigate("/?setup=1") },
 h("span", { class: "dot", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "star" })), dirLabel);
 onProfileChange((data) => {
   dirLabel.textContent = profileLabel(data);
   dirChip.hidden = !data?.profile;
-  dirChip.setAttribute("aria-label", `学习方向：${profileLabel(data)}，点击切换`);
+  dirChip.setAttribute("aria-label", `考试范围：${profileLabel(data)}，点击修改`);
 });
 
 const NAV_LINKS = [

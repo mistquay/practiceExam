@@ -19,7 +19,6 @@ export async function fetchPracticeQuestions(p) {
     tags: p.tags,
     source_file_ids: p.sourceFileIds,
     subject_ids: p.subjectIds,
-    elective_subject_id: p.electiveSubjectId,
   });
   return listOf(data, "questions");
 }

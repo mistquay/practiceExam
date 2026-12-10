@@ -32,7 +32,6 @@ export async function renderPracticePicker(box, { bankId, dim, navigate }) {
   async function refresh() {
     const current = ++request;
     start.disabled = true;
-    if (!scope.valid()) { status.textContent = "请选择重点人员或一线人员题库。"; return; }
     status.textContent = "正在统计匹配题目…";
     try {
       const result = await fetchPracticeFilters(params());
