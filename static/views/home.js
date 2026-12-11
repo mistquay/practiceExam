@@ -23,6 +23,10 @@ const ORDER_OPTIONS = [
   ["sequence", "顺序"],
   ["random", "随机"],
 ];
+const SOURCE_OPTIONS = [
+  ["unpracticed", "只练新题"],
+  ["all", "全部题目"],
+];
 const PREFS_KEY = "practice-exam:home-practice-prefs";
 const MAX_COUNT = 200;
 
@@ -42,10 +46,11 @@ function loadPrefs(scopeTypes) {
         qtypes: picked.length === avail.length ? [] : picked,
         count: clampCount(raw.count),
         order: raw.order === "random" ? "random" : "sequence",
+        source: raw.source === "all" ? "all" : "unpracticed",
       };
     }
   } catch { /* 无存储时用默认配置 */ }
-  return { qtypes: [], count: 20, order: "sequence" };
+  return { qtypes: [], count: 20, order: "sequence", source: "unpracticed" };
 }
 
 function savePrefs(prefs) {
@@ -54,6 +59,7 @@ function savePrefs(prefs) {
       qtypes: prefs.qtypes,
       count: prefs.count,
       order: prefs.order,
+      source: prefs.source,
     }));
   } catch { /* 存储不可用时仅本次生效 */ }
 }
@@ -126,13 +132,17 @@ export async function render(view, { navigate, query }) {
     return prefs.order === "random" ? "随机" : "顺序";
   }
 
+  function sourceText() {
+    return prefs.source === "all" ? "范围内全部题目" : "范围内未练新题";
+  }
+
   function selectedPoolTotal() {
     if (!prefs.qtypes.length) return totals.n;
     return prefs.qtypes.reduce((sum, t) => sum + (scopeTypes[t] || 0), 0);
   }
 
   function syncPrimaryCta() {
-    if (resumeSubEl) resumeSubEl.textContent = `范围内未练新题 · ${qtypesText()} · ${orderText()}`;
+    if (resumeSubEl) resumeSubEl.textContent = `${sourceText()} · ${qtypesText()} · ${orderText()}`;
     if (resumeMainEl) resumeMainEl.textContent = `开始练习 · ${prefs.count} 题`;
   }
 
@@ -220,6 +230,19 @@ export async function render(view, { navigate, query }) {
       },
     });
 
+    const sourceBtns = SOURCE_OPTIONS.map(([val, label]) => {
+      const btn = h("button", {
+        type: "button",
+        "aria-pressed": String(prefs.source === val),
+        onclick: () => {
+          if (prefs.source === val) return;
+          prefs.source = val;
+          onPrefsChange({ qtypesChanged: false });
+        },
+      }, label);
+      return { val, btn };
+    });
+
     const orderBtns = ORDER_OPTIONS.map(([val, label]) => {
       const btn = h("button", {
         type: "button",
@@ -238,6 +261,7 @@ export async function render(view, { navigate, query }) {
       typeChips.forEach(({ code, btn }) => btn.setAttribute("aria-pressed", String(prefs.qtypes.includes(code))));
       countChips.forEach(({ num, btn }) => btn.setAttribute("aria-pressed", String(prefs.count === num)));
       if (!keepInput) countInput.value = String(prefs.count);
+      sourceBtns.forEach(({ val, btn }) => btn.setAttribute("aria-pressed", String(prefs.source === val)));
       orderBtns.forEach(({ val, btn }) => btn.setAttribute("aria-pressed", String(prefs.order === val)));
       savePrefs(prefs);
       syncPrimaryCta();
@@ -245,7 +269,7 @@ export async function render(view, { navigate, query }) {
       if (qtypesChanged) fillQuickCounts();
     }
 
-    return h("div", { class: "practice-prefs", role: "region", "aria-label": "练习题型与题量设置" },
+    return h("div", { class: "practice-prefs", role: "region", "aria-label": "练习题型、题量与出题设置" },
       h("div", { class: "pref-row" },
         h("span", { class: "pref-label" }, "题型"),
         h("div", { class: "chips", role: "group", "aria-label": "选择练习题型" }, allChip, typeChips.map((x) => x.btn))),
@@ -256,7 +280,11 @@ export async function render(view, { navigate, query }) {
           h("label", { class: "pref-custom" },
             h("span", { class: "hint" }, "自定义"),
             countInput,
-            h("span", { class: "hint" }, "题")),
+            h("span", { class: "hint" }, "题")))),
+      h("div", { class: "pref-row" },
+        h("span", { class: "pref-label" }, "出题"),
+        h("div", { class: "pref-controls" },
+          h("div", { class: "seg", role: "group", "aria-label": "出题范围" }, sourceBtns.map((x) => x.btn)),
           h("div", { class: "seg pref-order", role: "group", "aria-label": "出题顺序" }, orderBtns.map((x) => x.btn)))));
   }
 
@@ -271,11 +299,11 @@ export async function render(view, { navigate, query }) {
           h("b", null, `第 ${Math.max(0, draft.ids.indexOf(draft.currentId)) + 1} / ${draft.ids.length} 题`)),
         h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })));
     } else {
-      resumeSubEl = h("small", null, `范围内未练新题 · ${qtypesText()} · ${orderText()}`);
+      resumeSubEl = h("small", null, `${sourceText()} · ${qtypesText()} · ${orderText()}`);
       resumeMainEl = h("b", null, `开始练习 · ${prefs.count} 题`);
       resume = h("button", { type: "button", class: "resume",
         onclick: () => navigate(practicePath(scope, {
-          source: "unpracticed", order: prefs.order, count: prefs.count, qtypes: prefs.qtypes,
+          source: prefs.source, order: prefs.order, count: prefs.count, qtypes: prefs.qtypes,
         })) },
         h("span", null, resumeSubEl, resumeMainEl),
         h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })));
@@ -393,13 +421,13 @@ export async function render(view, { navigate, query }) {
     const pct = r.n ? r.practiced / r.n * 100 : 0;
     const finished = r.practiced >= r.n;
     const go = () => {
-      // 文件表联动所选题型与题量；若该文件不含所选题型则自动放开为全部题型，避免进入空练习页。
+      // 文件表联动所选题型、题量与出题范围；若该文件不含所选题型则自动放开为全部题型，避免进入空练习页。
       const matchedTypes = prefs.qtypes.filter((t) => (r.types?.[t] || 0) > 0);
       const qtypes = prefs.qtypes.length && matchedTypes.length ? matchedTypes : [];
+      const source = prefs.source === "all" || finished ? "all" : "unpracticed";
+      const order = finished && prefs.source === "unpracticed" ? "random" : prefs.order;
       navigate(practicePath({ bankId: data.bank_id, subjectIds: [r.id] },
-        finished
-          ? { source: "all", order: "random", count: prefs.count, qtypes }
-          : { source: "unpracticed", order: prefs.order, count: prefs.count, qtypes }));
+        { source, order, count: prefs.count, qtypes }));
     };
     return h("tr", { "data-id": r.id },
       h("td", null, r.code ? h("span", { class: "num code" }, r.code) : null, " ", h("span", { class: "nm" }, r.name), " ",

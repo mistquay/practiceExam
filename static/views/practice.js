@@ -89,10 +89,31 @@ export async function render(view, { query, navigate }) {
     return;
   }
 
-  return createSession(view, { bankId, questions, navigate, saved });
+  const againPath = saved ? null : location.hash.replace(/^#/, ""); // 续练没有原始筛选条件，不提供再来一组
+  let activeDispose = null;
+  let viewDisposed = false;
+  function start(qs, { savedDraft = null, title = "练习" } = {}) {
+    if (viewDisposed) return;
+    if (typeof activeDispose === "function") activeDispose();
+    activeDispose = createSession(view, {
+      bankId,
+      questions: qs,
+      navigate,
+      saved: savedDraft,
+      againPath,
+      title,
+      onReplay: (nextQuestions, nextTitle) => start(nextQuestions, { title: nextTitle }),
+    });
+  }
+  start(questions, { savedDraft: saved });
+  return () => {
+    viewDisposed = true;
+    if (typeof activeDispose === "function") activeDispose();
+    activeDispose = null;
+  };
 }
 
-function createSession(view, { bankId, questions, navigate, saved }) {
+function createSession(view, { bankId, questions, navigate, saved, againPath, title = "练习", onReplay }) {
   const owner = getUser()?.id;
   let disposed = false;
   // 本次练习的全部状态都在这个闭包里
@@ -129,7 +150,7 @@ function createSession(view, { bankId, questions, navigate, saved }) {
   mount(
     view,
     h("div", { class: "page-head" },
-      h("h1", null, "练习"),
+      h("h1", null, title),
       h("a", { href: "#/", class: "btn btn-ghost" }, "结束练习")),
     h("div", { class: "practice-layout" },
       h("div", { class: "practice-main" },
@@ -342,7 +363,12 @@ function createSession(view, { bankId, questions, navigate, saved }) {
     document.removeEventListener("keydown", onKey);
     clearPracticeDraft();
     const s = stats();
-    const again = saved ? null : location.hash.replace(/^#/, ""); // 续练没有原始筛选条件，不提供再来一组
+    const wrongQuestions = questions.filter((_, i) => results[i]?.outcome?.is_correct === false);
+    const hasWrong = wrongQuestions.length > 0;
+    const summaryText = hasWrong
+      ? `共 ${questions.length} 题，已答 ${s.done} 题，答对 ${s.right} / ${s.graded} 题，答错 ${wrongQuestions.length} 题。答错的题已加入错题本。`
+      : `共 ${questions.length} 题，已答 ${s.done} 题，答对 ${s.right} / ${s.graded} 题。`;
+    const primaryIsAgain = !hasWrong && !!againPath;
     mount(
       view,
       h("section", { class: "card result-summary" },
@@ -350,11 +376,29 @@ function createSession(view, { bankId, questions, navigate, saved }) {
         h("div", { class: "score-line" },
           h("span", { class: "score" }, s.graded ? Math.round(s.right / s.graded * 100) : "—"),
           h("span", { class: "hint" }, s.graded ? "% 正确率" : "本次没有可自动判分的题")),
-        h("p", null, `共 ${questions.length} 题，已答 ${s.done} 题，答对 ${s.right} / ${s.graded} 题。答错的题已加入错题本。`),
+        h("p", null, summaryText),
         h("div", { class: "actions" },
-          again ? h("button", { class: "btn btn-primary", onclick: () => navigate(again) }, "再练一组") : null,
-          h("button", { class: again ? "btn btn-outline" : "btn btn-primary", onclick: () => navigate("/") }, "返回学习台"),
-          h("button", { class: "btn btn-ghost", onclick: () => navigate("/wrong") }, "查看错题本")))
+          hasWrong
+            ? h("button", {
+              type: "button",
+              class: "btn btn-primary",
+              onclick: () => onReplay(wrongQuestions.slice(), "练习 · 重练本次错题"),
+            }, `重练本次错题（${wrongQuestions.length} 题）`)
+            : null,
+          h("button", {
+            type: "button",
+            class: !hasWrong && !againPath ? "btn btn-primary" : "btn btn-outline",
+            onclick: () => onReplay(questions.slice(), "练习 · 重练本次题目"),
+          }, "重练本次题目"),
+          againPath
+            ? h("button", {
+              type: "button",
+              class: primaryIsAgain ? "btn btn-primary" : "btn btn-outline",
+              onclick: () => navigate(againPath),
+            }, "再练一组")
+            : null,
+          h("button", { type: "button", class: "btn btn-ghost", onclick: () => navigate("/wrong") }, "查看错题本"),
+          h("button", { type: "button", class: "btn btn-ghost", onclick: () => navigate("/") }, "返回学习台")))
     );
   }
 
