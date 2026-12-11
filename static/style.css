@@ -1406,6 +1406,15 @@ input[type="file"].input::file-selector-button:hover {
   color: var(--primary);
 }
 
+.chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chip:disabled:hover {
+  border-color: var(--border);
+}
+
 .chip .num {
   font-size: 0.8rem;
   opacity: 0.75;
@@ -3165,6 +3174,90 @@ kbd {
 
   .seg button[aria-pressed="true"] {
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  }
+}
+
+/* 学习台练习题型与题量设置条 */
+.practice-prefs {
+  margin-top: 1.2rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  display: grid;
+  gap: 0.65rem;
+}
+
+.pref-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem 0.85rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.pref-label {
+  flex: none;
+  min-width: 2.2rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.pref-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem 0.7rem;
+  flex-wrap: wrap;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.practice-prefs .chips {
+  gap: 6px;
+}
+
+.practice-prefs .chip {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 0.83rem;
+}
+
+.pref-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.pref-count-input {
+  width: 68px;
+  min-height: 32px;
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  text-align: center;
+  font-family: var(--font-num);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.pref-order {
+  margin-left: auto;
+}
+
+.practice-prefs .seg button {
+  min-height: 28px;
+  padding: 0 12px;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 640px) {
+  .practice-prefs {
+    padding: 0.75rem 0.85rem;
+  }
+
+  .pref-order {
+    margin-left: 0;
   }
 }
 

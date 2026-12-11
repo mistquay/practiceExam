@@ -12,6 +12,52 @@ import { scopeParams, myScope, practicePath } from "../components/scope.js";
 import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
 import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
 
+const QTYPE_OPTIONS = [
+  ["单选题", "单选"],
+  ["多选题", "多选"],
+  ["判断题", "判断"],
+  ["简答题", "简答"],
+];
+const COUNT_PRESETS = [10, 20, 50, 100];
+const ORDER_OPTIONS = [
+  ["sequence", "顺序"],
+  ["random", "随机"],
+];
+const PREFS_KEY = "practice-exam:home-practice-prefs";
+const MAX_COUNT = 200;
+
+function clampCount(val) {
+  const n = Math.trunc(Number(val));
+  if (!Number.isFinite(n) || n < 1) return 20;
+  return Math.min(MAX_COUNT, n);
+}
+
+function loadPrefs(scopeTypes) {
+  const avail = QTYPE_OPTIONS.map(([t]) => t).filter((t) => (scopeTypes?.[t] || 0) > 0);
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || "null");
+    if (raw && typeof raw === "object") {
+      const picked = Array.isArray(raw.qtypes) ? raw.qtypes.filter((t) => avail.includes(t)) : [];
+      return {
+        qtypes: picked.length === avail.length ? [] : picked,
+        count: clampCount(raw.count),
+        order: raw.order === "random" ? "random" : "sequence",
+      };
+    }
+  } catch { /* 无存储时用默认配置 */ }
+  return { qtypes: [], count: 20, order: "sequence" };
+}
+
+function savePrefs(prefs) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({
+      qtypes: prefs.qtypes,
+      count: prefs.count,
+      order: prefs.order,
+    }));
+  } catch { /* 存储不可用时仅本次生效 */ }
+}
+
 export async function render(view, { navigate, query }) {
   const cached = cachedProfile();
   const hasWarmData = !!(cached?.profile
@@ -38,12 +84,19 @@ export async function render(view, { navigate, query }) {
     return;
   }
 
+  const scopeTypes = catalog.scope.types || {};
+  const availableTypes = QTYPE_OPTIONS.map(([t]) => t).filter((t) => (scopeTypes[t] || 0) > 0);
+  const prefs = loadPrefs(scopeTypes);
+
   const rows = outlineRows(catalog);
   const n = catalog.scope.question_count;
   const totals = { n, done: Math.min(n, rows.reduce((a, r) => a + r.practiced, 0)) };
   const tip = h("div", { class: "tip", role: "tooltip" });
   const outlineBody = h("tbody");
   const quickCounts = {};
+  let quickReqId = 0;
+  let resumeSubEl = null;
+  let resumeMainEl = null;
 
   const banner = h("div");
   showExamBanner(banner, navigate, overview.ongoing_exams);
@@ -59,22 +112,174 @@ export async function render(view, { navigate, query }) {
         quickCard(),
         examCard())));
   document.body.append(tip); // 悬浮提示按视口定位，挂到 body
+  syncQuickDynamic();
   fillQuickCounts();
 
-  /* ---------- 考试范围进度 ---------- */
+  function qtypesText() {
+    if (!prefs.qtypes.length) return "全部题型";
+    return prefs.qtypes
+      .map((t) => QTYPE_OPTIONS.find(([code]) => code === t)?.[1] || t)
+      .join("/");
+  }
+
+  function orderText() {
+    return prefs.order === "random" ? "随机" : "顺序";
+  }
+
+  function selectedPoolTotal() {
+    if (!prefs.qtypes.length) return totals.n;
+    return prefs.qtypes.reduce((sum, t) => sum + (scopeTypes[t] || 0), 0);
+  }
+
+  function syncPrimaryCta() {
+    if (resumeSubEl) resumeSubEl.textContent = `范围内未练新题 · ${qtypesText()} · ${orderText()}`;
+    if (resumeMainEl) resumeMainEl.textContent = `开始练习 · ${prefs.count} 题`;
+  }
+
+  function syncQuickDynamic() {
+    const rnd = quickCounts.random;
+    if (rnd) {
+      const poolN = selectedPoolTotal();
+      const actual = Math.min(prefs.count, poolN);
+      if (rnd.titleEl) rnd.titleEl.textContent = `随机 ${prefs.count} 题`;
+      if (rnd.subEl) rnd.subEl.textContent = prefs.qtypes.length ? `从所选${qtypesText()}随机抽` : "从整个范围随机抽";
+      rnd.el.textContent = String(actual);
+      rnd.btn.disabled = poolN === 0;
+    }
+  }
+
+  /* ---------- 考试范围进度与练习设置 ---------- */
+  function prefsBar() {
+    const allChip = h("button", {
+      type: "button",
+      class: "chip",
+      "aria-pressed": String(prefs.qtypes.length === 0),
+      onclick: () => {
+        if (!prefs.qtypes.length) return;
+        prefs.qtypes = [];
+        onPrefsChange({ qtypesChanged: true });
+      },
+    }, "全部");
+
+    const typeChips = QTYPE_OPTIONS.map(([code, label]) => {
+      const cnt = scopeTypes[code] || 0;
+      const btn = h("button", {
+        type: "button",
+        class: "chip",
+        disabled: cnt === 0,
+        "aria-pressed": String(prefs.qtypes.includes(code)),
+        onclick: () => {
+          if (cnt === 0) return;
+          const next = new Set(prefs.qtypes);
+          if (next.has(code)) next.delete(code);
+          else next.add(code);
+          // 全选或全部取消均归一化为「全部题型」
+          prefs.qtypes = next.size === 0 || next.size >= availableTypes.length
+            ? []
+            : availableTypes.filter((t) => next.has(t));
+          onPrefsChange({ qtypesChanged: true });
+        },
+      }, label, h("span", { class: "num" }, String(cnt)));
+      return { code, btn };
+    });
+
+    const countChips = COUNT_PRESETS.map((num) => {
+      const btn = h("button", {
+        type: "button",
+        class: "chip",
+        "aria-pressed": String(prefs.count === num),
+        onclick: () => {
+          prefs.count = num;
+          countInput.value = String(num);
+          onPrefsChange({ qtypesChanged: false });
+        },
+      }, `${num} 题`);
+      return { num, btn };
+    });
+
+    const countInput = h("input", {
+      type: "number",
+      class: "input pref-count-input",
+      min: 1,
+      max: MAX_COUNT,
+      step: 1,
+      inputmode: "numeric",
+      value: String(prefs.count),
+      "aria-label": "自定义练习题量（1到200）",
+      oninput: () => {
+        const raw = Number(countInput.value);
+        if (Number.isInteger(raw) && raw >= 1 && raw <= MAX_COUNT) {
+          prefs.count = raw;
+          onPrefsChange({ qtypesChanged: false, keepInput: true });
+        }
+      },
+      onblur: () => {
+        prefs.count = clampCount(countInput.value);
+        countInput.value = String(prefs.count);
+        onPrefsChange({ qtypesChanged: false });
+      },
+    });
+
+    const orderBtns = ORDER_OPTIONS.map(([val, label]) => {
+      const btn = h("button", {
+        type: "button",
+        "aria-pressed": String(prefs.order === val),
+        onclick: () => {
+          if (prefs.order === val) return;
+          prefs.order = val;
+          onPrefsChange({ qtypesChanged: false });
+        },
+      }, label);
+      return { val, btn };
+    });
+
+    function onPrefsChange({ qtypesChanged, keepInput = false }) {
+      allChip.setAttribute("aria-pressed", String(prefs.qtypes.length === 0));
+      typeChips.forEach(({ code, btn }) => btn.setAttribute("aria-pressed", String(prefs.qtypes.includes(code))));
+      countChips.forEach(({ num, btn }) => btn.setAttribute("aria-pressed", String(prefs.count === num)));
+      if (!keepInput) countInput.value = String(prefs.count);
+      orderBtns.forEach(({ val, btn }) => btn.setAttribute("aria-pressed", String(prefs.order === val)));
+      savePrefs(prefs);
+      syncPrimaryCta();
+      syncQuickDynamic();
+      if (qtypesChanged) fillQuickCounts();
+    }
+
+    return h("div", { class: "practice-prefs", role: "region", "aria-label": "练习题型与题量设置" },
+      h("div", { class: "pref-row" },
+        h("span", { class: "pref-label" }, "题型"),
+        h("div", { class: "chips", role: "group", "aria-label": "选择练习题型" }, allChip, typeChips.map((x) => x.btn))),
+      h("div", { class: "pref-row" },
+        h("span", { class: "pref-label" }, "题量"),
+        h("div", { class: "pref-controls" },
+          h("div", { class: "chips", role: "group", "aria-label": "选择练习题量" }, countChips.map((x) => x.btn)),
+          h("label", { class: "pref-custom" },
+            h("span", { class: "hint" }, "自定义"),
+            countInput,
+            h("span", { class: "hint" }, "题")),
+          h("div", { class: "seg pref-order", role: "group", "aria-label": "出题顺序" }, orderBtns.map((x) => x.btn)))));
+  }
+
   function planCard() {
     const name = getUser()?.name || "";
     const pct = totals.n ? Math.round(totals.done / totals.n * 100) : 0;
     const draft = loadPracticeDraft();
-    const resume = draft && String(draft.bankId) === String(data.bank_id)
-      ? h("button", { type: "button", class: "resume", onclick: () => navigate("/practice?resume=1") },
+    let resume;
+    if (draft && String(draft.bankId) === String(data.bank_id)) {
+      resume = h("button", { type: "button", class: "resume", onclick: () => navigate("/practice?resume=1") },
         h("span", null, h("small", null, "继续上次练习"),
           h("b", null, `第 ${Math.max(0, draft.ids.indexOf(draft.currentId)) + 1} / ${draft.ids.length} 题`)),
-        h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })))
-      : h("button", { type: "button", class: "resume",
-        onclick: () => navigate(practicePath(scope, { source: "unpracticed", count: 20 })) },
-        h("span", null, h("small", null, "从范围内没做过的题开始"), h("b", null, "开始练习 · 20 题")),
         h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })));
+    } else {
+      resumeSubEl = h("small", null, `范围内未练新题 · ${qtypesText()} · ${orderText()}`);
+      resumeMainEl = h("b", null, `开始练习 · ${prefs.count} 题`);
+      resume = h("button", { type: "button", class: "resume",
+        onclick: () => navigate(practicePath(scope, {
+          source: "unpracticed", order: prefs.order, count: prefs.count, qtypes: prefs.qtypes,
+        })) },
+        h("span", null, resumeSubEl, resumeMainEl),
+        h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })));
+    }
     return h("section", { class: "card plan", "aria-labelledby": "plan-title" },
       h("h1", { id: "plan-title" }, `${greeting()}${name ? `，${name}` : ""}`),
       h("p", { class: "plan-lead" }, "你的考试范围是 ", h("b", null, profileLabel(data)), "：共 ",
@@ -88,6 +293,7 @@ export async function render(view, { navigate, query }) {
             legend("var(--warn)", "正确率低于 70%"), legend("var(--todo)", "未练"))),
         strip(),
         scale()),
+      prefsBar(),
       h("div", { class: "actions" }, resume,
         draft ? h("button", { type: "button", class: "btn btn-ghost btn-sm",
           onclick: () => { clearPracticeDraft(); navigate("/"); } }, "结束上次练习") : null,
@@ -186,8 +392,15 @@ export async function render(view, { navigate, query }) {
     const st = progressState(r);
     const pct = r.n ? r.practiced / r.n * 100 : 0;
     const finished = r.practiced >= r.n;
-    const go = () => navigate(practicePath({ bankId: data.bank_id, subjectIds: [r.id] },
-      finished ? { source: "all", order: "random", count: 20 } : { source: "unpracticed", count: 20 }));
+    const go = () => {
+      // 文件表联动所选题型与题量；若该文件不含所选题型则自动放开为全部题型，避免进入空练习页。
+      const matchedTypes = prefs.qtypes.filter((t) => (r.types?.[t] || 0) > 0);
+      const qtypes = prefs.qtypes.length && matchedTypes.length ? matchedTypes : [];
+      navigate(practicePath({ bankId: data.bank_id, subjectIds: [r.id] },
+        finished
+          ? { source: "all", order: "random", count: prefs.count, qtypes }
+          : { source: "unpracticed", order: prefs.order, count: prefs.count, qtypes }));
+    };
     return h("tr", { "data-id": r.id },
       h("td", null, r.code ? h("span", { class: "num code" }, r.code) : null, " ", h("span", { class: "nm" }, r.name), " ",
         st === "weak" ? h("span", { class: "tag weak" }, "需加强") : st === "done" ? h("span", { class: "tag done" }, "已掌握") : null),
@@ -221,27 +434,39 @@ export async function render(view, { navigate, query }) {
 
   function quickCard() {
     const items = [
-      ["wrong", "错题复习", "范围内答错过的题", "ic-warn", "redo", { source: "wrong", order: "random", count: 20 }],
-      ["protected", "保命题专项", "范围内标为保命题的题", "ic-ok", "shield", { tags: ["protected"], order: "random", count: 20 }],
-      ["unpracticed", "只练新题", "范围内还没做过的", "ic-primary", "plus", { source: "unpracticed", count: 20 }],
-      ["random", "随机 20 题", "从整个范围随机抽", "ic-plain", "shuffle", { order: "random", count: 20 }],
+      ["wrong", "错题复习", "范围内答错过的题", "ic-warn", "redo", { source: "wrong" }],
+      ["protected", "保命题专项", "范围内标为保命题的题", "ic-ok", "shield", { tags: ["protected"] }],
+      ["unpracticed", "只练新题", "范围内还没做过的", "ic-primary", "plus", { source: "unpracticed" }],
+      ["random", `随机 ${prefs.count} 题`, "从整个范围随机抽", "ic-plain", "shuffle", { order: "random" }],
     ];
     return h("section", { class: "card", "aria-labelledby": "quick-title" },
       h("h2", { class: "card-title", id: "quick-title" }, "快速练习"),
       h("div", { class: "quick" }, items.map(([key, title, sub, ic, glyph, opts]) => {
-        const cnt = h("span", { class: "cnt" }, key === "random" ? "20" : "…");
-        quickCounts[key] = { el: cnt, opts };
-        const btn = h("button", { type: "button", onclick: () => navigate(practicePath(scope, opts)) },
+        const titleEl = h("b", null, title);
+        const subEl = h("small", null, sub);
+        const cnt = h("span", { class: "cnt" }, key === "random" ? String(prefs.count) : "…");
+        quickCounts[key] = { el: cnt, titleEl, subEl, opts };
+        const btn = h("button", {
+          type: "button",
+          onclick: () => navigate(practicePath(scope, {
+            ...opts,
+            order: key === "random" ? "random" : prefs.order,
+            count: prefs.count,
+            qtypes: prefs.qtypes,
+          })),
+        },
           h("span", { class: `ic ${ic}`, "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": glyph })),
-          h("span", null, h("b", null, title), h("small", null, sub)), cnt);
+          h("span", null, titleEl, subEl), cnt);
         quickCounts[key].btn = btn;
         return btn;
       })));
   }
 
   async function fillQuickCounts() {
-    // 优先直接使用 /api/catalog 已返回的 quick_counts，省去 3 次全库 /api/practice/filters 往返。
-    if (catalog.quick_counts) {
+    const reqId = ++quickReqId;
+    // 未限定题型时直接复用 /api/catalog 已返回的 quick_counts（0 网络请求）；
+    // 限定题型后按轻量化 facets=false 实时更新错题/保命/新题计数。
+    if (!prefs.qtypes.length && catalog.quick_counts) {
       for (const key of ["wrong", "protected", "unpracticed"]) {
         const { el, btn } = quickCounts[key];
         const total = catalog.quick_counts[key];
@@ -250,13 +475,25 @@ export async function render(view, { navigate, query }) {
       }
       return;
     }
+    for (const key of ["wrong", "protected", "unpracticed"]) {
+      quickCounts[key].el.textContent = "…";
+    }
     await Promise.all(["wrong", "protected", "unpracticed"].map(async (key) => {
       const { el, btn, opts } = quickCounts[key];
       try {
-        const res = await fetchPracticeFilters({ ...scopeParams(scope), facets: false, source: opts.source || "all", tags: opts.tags || [] });
+        const res = await fetchPracticeFilters({
+          ...scopeParams(scope),
+          facets: false,
+          source: opts.source || "all",
+          tags: opts.tags || [],
+          qtypes: prefs.qtypes,
+        });
+        if (reqId !== quickReqId) return;
         el.textContent = res.total;
         btn.disabled = res.total === 0;
-      } catch { el.textContent = "—"; }
+      } catch {
+        if (reqId === quickReqId) el.textContent = "—";
+      }
     }));
   }
 
@@ -301,7 +538,7 @@ export async function render(view, { navigate, query }) {
 
 function outlineRows(catalog) {
   return catalog.subjects.filter((s) => s.in_scope).map((s) => ({
-    id: s.id, code: s.code, name: s.name, category: s.category, kind: s.kind, ...subjectProgress(s.total, s),
+    id: s.id, code: s.code, name: s.name, category: s.category, kind: s.kind, types: s.types, ...subjectProgress(s.total, s),
   }));
 }
 
