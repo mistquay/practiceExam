@@ -28,6 +28,7 @@ from app.services import audit
 from app.services.auth import actor_of
 from app.services.db import write_tx
 from app.services.dto import safe_analysis
+from app.services.trap_diff import trap_diff
 from app.services.errors import bad_request, conflict, forbidden, not_found
 from app.services.util import add_minutes, fmt_num, json_dumps, now_iso, parse_instant, utcnow
 
@@ -357,6 +358,7 @@ def result_view(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
         result = g["graded_result"] if g else "blank"
         if result == "pending":
             pending += 1
+        analysis = safe_analysis(snap.get("analysis"))
         items.append({
             "seq": snap["seq"],
             "stable_id": snap["stable_id"],
@@ -364,7 +366,8 @@ def result_view(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
             "score": snap["score"],
             "earned": float(g["score"]) if g and g["score"] is not None else 0.0,
             "result": result,
-            "analysis": safe_analysis(snap.get("analysis")),
+            "analysis": analysis,
+            "analysis_diff": analysis and trap_diff(snap.get("qtype"), snap.get("answer"), snap["stem"], analysis),
         })
     score = float(row["score"]) if row["score"] is not None else 0.0
     total = float(paper["total_score"])

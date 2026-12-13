@@ -176,7 +176,7 @@ def test_exam_responses_never_contain_answer_data(scenario):
     assert r.status_code == 200
     scan_exam_body(r.content)
     assert r.json()["result"]["items"] and all(
-        set(i) <= {"seq", "stable_id", "stem", "score", "earned", "result", "analysis"}
+        set(i) <= {"seq", "stable_id", "stem", "score", "earned", "result", "analysis", "analysis_diff"}
         for i in r.json()["result"]["items"]
     )
     r = c.get(f"/api/exams/{attempt['attempt_id']}")

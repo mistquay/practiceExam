@@ -42,8 +42,9 @@ TAG_PROTECTED = "protected"         # 备注=保命题
 TAG_REQUIRED = "required"           # 标黄必考
 TAG_COLOR_GROUP = "color_group"     # 标黄必汇总文件中的非黄底色分组
 TAG_DATA_ISSUE = "data_issue"       # 数据质量问题（答案冲突、遗留黄色标记等）
+TAG_TRAP = "trap"                   # 扣字眼：答案为错误的判断题，题干只改了原文几个字
 ETL_TAG_TYPES = (
-    TAG_PERSON_SCOPE, TAG_SPECIALTY, TAG_PROTECTED, TAG_REQUIRED, TAG_COLOR_GROUP, TAG_DATA_ISSUE,
+    TAG_PERSON_SCOPE, TAG_SPECIALTY, TAG_PROTECTED, TAG_REQUIRED, TAG_COLOR_GROUP, TAG_DATA_ISSUE, TAG_TRAP,
 )
 
 # 用户与考试

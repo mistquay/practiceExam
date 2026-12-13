@@ -12,11 +12,12 @@ from typing import Any
 from app.config import MAX_PRACTICE_COUNT
 from app.rules.scoring import grade
 from app.services.errors import bad_request, not_found
+from app.services.trap_diff import trap_diff
 from app.services.util import now_iso
 
 PRACTICE_DTO_KEYS = (
     "stable_id", "bank_id", "qtype", "stem", "options", "score", "answer",
-    "analysis", "basis", "outline_l1", "outline_l2", "specialty_name", "is_required", "is_protected", "version_hash",
+    "analysis", "analysis_diff", "basis", "outline_l1", "outline_l2", "specialty_name", "is_required", "is_protected", "version_hash",
 )
 
 
@@ -95,6 +96,7 @@ def questions(conn: sqlite3.Connection, user, *, bank_id=None, count: Any = 20,
             "version_hash": row["version_hash"],
             "stem": row["stem"], "options": _loads(row["options"], {}),
             "score": row["score"], "answer": row["answer"], "analysis": row["analysis"],
+            "analysis_diff": trap_diff(row["qtype"], row["answer"], row["stem"], row["analysis"]),
             "basis": row["basis"], "outline_l1": row["outline_l1"], "outline_l2": row["outline_l2"],
             "specialty_name": None, "is_required": int(row["is_required"]),
             "is_protected": int(row["is_protected"]),
@@ -139,5 +141,6 @@ def submit(conn: sqlite3.Connection, user: dict | sqlite3.Row, *, bank_id: Any,
         "stable_id": stable_id, "is_correct": is_correct, "graded_result": result,
         "correct_answer": row["answer"], "answer": row["answer"],
         "analysis": row["analysis"], "basis": row["basis"],
+        "analysis_diff": trap_diff(row["qtype"], row["answer"], row["stem"], row["analysis"]),
         "earned": earned, "score": snapshot["score"],
     }

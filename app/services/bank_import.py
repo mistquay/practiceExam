@@ -211,6 +211,8 @@ def confirm(conn, user, token):
                      "WHERE qs.source_file_id=source_files.id) WHERE bank_version_id=?", (bank,))
         from app.services.subjects import sync_subjects
         sync_subjects(conn, bank)
+        from app.services.trap_diff import seed_trap_tags
+        seed_trap_tags(conn)  # 旧版题库包没有扣字眼标签时补写
         audit.log(conn, user["employee_no"], "bank.import", f"bank_versions:{bank}", at=at, after=stored["summary"])
     from app.services import cache
     cache.invalidate()

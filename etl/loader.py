@@ -19,8 +19,9 @@ from app.db import connect
 from app.db.migrate import upgrade
 from app.models import (
     BANK_ACTIVE, ETL_TAG_TYPES, RETIRE_ANSWER_VARIANT, RETIRE_REMOVED, RETIRE_SUPERSEDED,
-    TAG_COLOR_GROUP, TAG_DATA_ISSUE, TAG_PERSON_SCOPE, TAG_PROTECTED, TAG_REQUIRED, TAG_SPECIALTY,
+    TAG_COLOR_GROUP, TAG_DATA_ISSUE, TAG_PERSON_SCOPE, TAG_PROTECTED, TAG_REQUIRED, TAG_SPECIALTY, TAG_TRAP,
 )
+from app.services.trap_diff import TRAP_TAG, trap_diff
 from etl.normalize import make_content_hash, options_json
 from etl.pipeline import Question, Record, Scan
 
@@ -49,6 +50,9 @@ def question_tags(q: Question) -> list[tuple[str, str]]:
         tags.append((TAG_REQUIRED, "标黄必考"))
     tags += [(TAG_COLOR_GROUP, g) for g in sorted(q.color_groups)]
     tags += [(TAG_DATA_ISSUE, i) for i in q.data_issues()]
+    r = q.chosen
+    if trap_diff(r.qtype, r.answer, r.fields["stem"], r.fields["analysis"]):
+        tags.append((TAG_TRAP, TRAP_TAG))
     return tags
 
 

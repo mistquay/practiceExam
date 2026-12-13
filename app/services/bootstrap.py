@@ -127,9 +127,12 @@ def bootstrap() -> dict:
             from app.services.subjects import sync_subjects
             for (bank_id,) in conn.execute("SELECT id FROM bank_versions").fetchall():
                 sync_subjects(conn, bank_id)
+            from app.services.trap_diff import seed_trap_tags
+            trap_tags = seed_trap_tags(conn)
             specialties = _sync_specialties(conn)
             templates = _sync_templates(conn, at)
             admin_id = ensure_admin(conn, at)
-        return {"specialties": specialties, "templates": templates, "admin_id": admin_id, "at": at}
+        return {"specialties": specialties, "templates": templates, "admin_id": admin_id,
+                "trap_tags": trap_tags, "at": at}
     finally:
         conn.close()

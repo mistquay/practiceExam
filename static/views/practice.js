@@ -8,6 +8,7 @@ import { h, mount, loading, errorBox, empty } from "../components/dom.js";
 import { renderQuestionCard, readChoice, lockCard, markCard, kindOf } from "../components/question-card.js";
 import { renderNav, updateNavItem } from "../components/question-nav.js";
 import { toastError } from "../components/toast.js";
+import { trapDiffNode } from "../components/trap-diff.js";
 
 const AUTO_NEXT_MS = 380;
 const PLACEHOLDERS = new Set(["\\", "/", "-", "—", "无"]);
@@ -206,6 +207,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
     const reference = outcome ? outcome.correct_answer ?? outcome.answer : question.answer;
     const analysis = (outcome && outcome.analysis) || question.analysis;
     const basis = (outcome && outcome.basis) || question.basis;
+    const diff = (outcome && outcome.analysis_diff) || question.analysis_diff;
     const nodes = [];
     if (outcome) {
       if (outcome.is_correct === true) nodes.push(h("div", { class: "fb-title ok" }, "回答正确"));
@@ -214,6 +216,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
       else nodes.push(h("div", { class: "fb-title" }, "本题不自动判分，请对照参考答案自评"));
     }
     nodes.push(h("div", null, h("strong", null, "参考答案："), reference || (outcome ? "（题库未提供）" : "提交后显示")));
+    if (analysis && diff) nodes.push(trapDiffNode(diff));
     if (analysis) nodes.push(h("div", null, h("strong", null, "解析："), analysis));
     if (basis) nodes.push(h("div", null, h("strong", null, "依据："), basis));
     return nodes;

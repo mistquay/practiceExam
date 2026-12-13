@@ -8,7 +8,7 @@ from app.models import QTYPES
 from app.services import cache
 from app.services.errors import bad_request
 
-TAG_TYPES = {"color_group": "颜色分组", "data_issue": "数据标记"}
+TAG_TYPES = {"color_group": "颜色分组", "data_issue": "数据标记", "trap": "题目特征"}
 
 
 def _facets_bundle(conn: sqlite3.Connection, bank: int) -> dict[str, Any]:
@@ -22,7 +22,7 @@ def _facets_bundle(conn: sqlite3.Connection, bank: int) -> dict[str, Any]:
             "SELECT DISTINCT t.tag_type, t.tag_value FROM question_tags t "
             "JOIN question_versions q ON q.bank_version_id = t.bank_version_id "
             "AND q.stable_id = t.stable_id AND q.retired = 0 "
-            "WHERE t.bank_version_id = ? AND t.tag_type IN ('color_group', 'data_issue') "
+            "WHERE t.bank_version_id = ? AND t.tag_type IN ('color_group', 'data_issue', 'trap') "
             "ORDER BY t.tag_type, t.tag_value", (bank,))
         tags.extend({"code": r["tag_type"] + ":" + r["tag_value"],
                      "name": TAG_TYPES[r["tag_type"]] + "：" + r["tag_value"]} for r in rows)

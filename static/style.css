@@ -2440,6 +2440,17 @@ input[type="file"].input::file-selector-button:hover {
   font-weight: 700;
 }
 
+.trap-diff del {
+  color: var(--text-soft);
+  text-decoration-color: var(--bad);
+  text-decoration-thickness: 2px;
+}
+
+.trap-diff .trap-ins {
+  color: var(--bad);
+  font-weight: 700;
+}
+
 .fb-title.ok {
   color: var(--ok-ink);
 }

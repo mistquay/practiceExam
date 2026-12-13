@@ -10,6 +10,7 @@ import { renderQuestionCard, readChoice, lockCard, markCard } from "../component
 import { renderNav, updateNavItem } from "../components/question-nav.js";
 import { createCountdown, fmtRemaining } from "../components/countdown.js";
 import { toast, toastError } from "../components/toast.js";
+import { trapDiffNode } from "../components/trap-diff.js";
 
 const PAPER_TYPE_NAMES = { mock: "模拟考试", formal: "正式考试", makeup: "补考" };
 
@@ -288,6 +289,7 @@ function renderResult(view, data, questionsIn, localChoices) {
     mount(
       card.querySelector(".question-feedback"),
       h("div", null, h("strong", null, `${label}：`), `${it.earned ?? 0} / ${it.score ?? q.score ?? "—"} 分`),
+      it.analysis ? trapDiffNode(it.analysis_diff) : null,
       it.analysis ? h("div", null, h("strong", null, "解析："), it.analysis) : null
     );
     return card;
