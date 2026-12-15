@@ -21,7 +21,13 @@ export async function render(view) {
           { title: "开始", render: (r) => fmtDateTime(r.started_at) },
           { title: "交卷", render: (r) => fmtDateTime(r.submitted_at) },
           { title: "状态", render: (r) => r.exam_mode === "self_service" && r.status === "pending_review" ? "待评分" : STATUS[r.status] || r.status || "—" },
-          { title: "得分", render: (r) => (r.score != null ? `${r.score} / ${r.total_score ?? "—"}` : "—") },
+          {
+            title: "得分",
+            render: (r) => [
+              r.score != null ? `${r.score} / ${r.total_score ?? "—"}` : "—",
+              r.lifesaver_failed ? h("span", { class: "badge badge-bad", style: "margin-left:6px" }, "保命题失分") : null,
+            ],
+          },
           {
             title: "结论",
             render: (r) =>

@@ -25,7 +25,7 @@ from app.rules.templates import expand_templates
 from app.services.subjects import scope_files
 from app.services.util import json_dumps, sha256_text
 
-PAPER_QUESTION_KEYS = ("seq", "stable_id", "qtype", "stem", "options", "score", "is_required")
+PAPER_QUESTION_KEYS = ("seq", "stable_id", "qtype", "stem", "options", "score", "is_required", "is_protected")
 
 
 @dataclass
@@ -97,7 +97,7 @@ def _pool(conn: sqlite3.Connection, bank_version_id: int, person_category: str,
     sql = """
         SELECT qv.id AS question_version_id, qv.stable_id, qv.qtype, qv.stem, qv.options,
                qv.answer, qv.answer_raw, qv.basis, qv.analysis, qv.outline_l1, qv.outline_l2,
-               qv.is_required, qv.score AS native_score,
+               qv.is_required, qv.is_protected, qv.score AS native_score,
                (SELECT GROUP_CONCAT(DISTINCT t.tag_value) FROM question_tags t
                  WHERE t.bank_version_id = qv.bank_version_id AND t.stable_id = qv.stable_id
                    AND t.tag_type = 'specialty') AS specialty_tags
@@ -210,6 +210,7 @@ def compose_paper(conn: sqlite3.Connection, template: dict[str, Any], seed: str,
             "score": score,
             "native_score": q["native_score"],
             "is_required": int(q["stable_id"] in set(draft.required_ids)),
+            "is_protected": int(q["is_protected"]),
             "bank_version_id": draft.bank_version_id,
             "template_version": draft.template_version,
             "seed": seed,
@@ -292,5 +293,5 @@ def read_snapshot(conn: sqlite3.Connection, paper_id: int) -> list[dict[str, Any
 
 
 def question_dto(snapshot: dict[str, Any]) -> dict[str, Any]:
-    """考试下发 DTO：只有这 7 个字段，绝不含任何判分依据。"""
+    """考试下发 DTO：只有这 8 个字段，绝不含任何判分依据（is_protected 只是保命题标签，不泄露答案）。"""
     return {key: snapshot.get(key) for key in PAPER_QUESTION_KEYS}

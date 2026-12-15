@@ -26,6 +26,7 @@ class ScopeIn(BaseModel):
 class StartIn(ScopeIn):
     counts: dict[str, Annotated[int, Field(strict=True, ge=0, le=200)]]
     duration_min: Annotated[int, Field(strict=True, ge=5, le=240)] = 60
+    lifesaver_rule: bool = False  # 仅「按考试范围一键开考」传 true：保命题答错即整卷 0 分
 
 
 class RateIn(BaseModel):

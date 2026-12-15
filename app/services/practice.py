@@ -12,6 +12,7 @@ from typing import Any
 from app.config import MAX_PRACTICE_COUNT
 from app.rules.scoring import grade
 from app.services.errors import bad_request, not_found
+from app.services.records import record_answer
 from app.services.trap_diff import trap_diff
 from app.services.util import now_iso
 
@@ -129,14 +130,8 @@ def submit(conn: sqlite3.Connection, user: dict | sqlite3.Row, *, bank_id: Any,
             (user["id"], stable_id, bank, row["id"], user_answer or None,
              None if is_correct is None else int(is_correct), at),
         )
-        if result in ("wrong", "blank"):
-            conn.execute(
-                "INSERT INTO wrong_book (user_id, stable_id, bank_version_id, wrong_count, last_wrong_at, last_answer) "
-                "VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(user_id, stable_id) DO UPDATE SET "
-                "wrong_count = wrong_count + 1, last_wrong_at = excluded.last_wrong_at, "
-                "last_answer = excluded.last_answer, mastered = 0",
-                (user["id"], stable_id, bank, at, user_answer or None),
-            )
+        record_answer(conn, user_id=user["id"], stable_id=stable_id, bank_version_id=bank,
+                      qtype=row["qtype"], result=result, answer=user_answer, at=at)
     return {
         "stable_id": stable_id, "is_correct": is_correct, "graded_result": result,
         "correct_answer": row["answer"], "answer": row["answer"],

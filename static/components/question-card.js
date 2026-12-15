@@ -94,7 +94,9 @@ export function renderQuestionCard(question, index, { choice = "", disabled = fa
     h(
       "header",
       { class: "q-header" },
-      h("span", { class: "q-no", id: titleId }, `第 ${index + 1} 题`),
+      h("span", { class: "q-head-l" },
+        h("span", { class: "q-no", id: titleId }, `第 ${index + 1} 题`),
+        Number(question.is_protected) ? h("span", { class: "badge badge-warn" }, "保命题") : null),
       h("span", { class: "q-meta" }, metaParts)
     ),
     h("div", { class: "q-stem", id: stemId }, question.stem || question.question || ""),

@@ -73,13 +73,14 @@ export async function render(view, { navigate }) {
       const rows = listOf(await listWrong(bankId));
       mount(
         body,
+        rows.length ? h("p", { class: "hint" }, `答错或未作答进入错题本；连续答对 ${rows[0].master_streak} 次自动移出，中间答错一次重新计数。`) : null,
         dataTable(
           [
             { title: "题干", render: (r) => h("div", { class: "cell-stem" }, r.stem || r.stable_id) },
             { title: "题型", key: "qtype" },
             { title: "错误次数", key: "wrong_count" },
             { title: "最近答错", render: (r) => fmtDateTime(r.last_wrong_at) },
-            { title: "已掌握", render: (r) => (r.mastered ? "是" : "否") },
+            { title: "连续答对", render: (r) => `${r.correct_streak ?? 0}/${r.master_streak ?? 3}` },
             { title: "操作", render: (r) => h("button", { class: "btn btn-ghost btn-sm", onclick: () => remove(r) }, "移除") },
           ],
           rows,

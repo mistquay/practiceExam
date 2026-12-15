@@ -165,7 +165,7 @@ def test_exam_responses_never_contain_answer_data(scenario):
     attempt = start_exam(c, scenario, seed="scan-1")
     scan_exam_body(json.dumps(attempt, ensure_ascii=False).encode("utf-8"))
     qkeys = set(attempt["questions"][0])
-    assert qkeys == {"seq", "stable_id", "qtype", "stem", "options", "score", "is_required"}
+    assert qkeys == {"seq", "stable_id", "qtype", "stem", "options", "score", "is_required", "is_protected"}
     assert len(attempt["questions"]) == 100
 
     r = c.get(f"/api/exams/{attempt['attempt_id']}")
@@ -176,7 +176,7 @@ def test_exam_responses_never_contain_answer_data(scenario):
     assert r.status_code == 200
     scan_exam_body(r.content)
     assert r.json()["result"]["items"] and all(
-        set(i) <= {"seq", "stable_id", "stem", "score", "earned", "result", "analysis", "analysis_diff"}
+        set(i) <= {"seq", "stable_id", "stem", "score", "earned", "result", "is_protected", "analysis", "analysis_diff"}
         for i in r.json()["result"]["items"]
     )
     r = c.get(f"/api/exams/{attempt['attempt_id']}")

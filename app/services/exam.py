@@ -28,6 +28,7 @@ from app.services import audit
 from app.services.auth import actor_of
 from app.services.db import write_tx
 from app.services.dto import safe_analysis
+from app.services.records import record_answer
 from app.services.trap_diff import trap_diff
 from app.services.errors import bad_request, conflict, forbidden, not_found
 from app.services.util import add_minutes, fmt_num, json_dumps, now_iso, parse_instant, utcnow
@@ -288,6 +289,7 @@ def _finalize(conn: sqlite3.Connection, row: sqlite3.Row, answers: dict[str, str
     total = 0.0
     pending = 0
     rows = []
+    lifesaver_wrong = []
     for snap in snapshots:
         sid = snap["stable_id"]
         choice = answers.get(sid, "")
@@ -298,14 +300,10 @@ def _finalize(conn: sqlite3.Connection, row: sqlite3.Row, answers: dict[str, str
             pending += 1
         total = float(Decimal(str(total)) + Decimal(str(earned)))
         rows.append((row["id"], sid, choice or None, earned, result, "server", at))
-        if result in ("wrong", "blank"):
-            conn.execute(
-                "INSERT INTO wrong_book (user_id, stable_id, bank_version_id, wrong_count, last_wrong_at, last_answer) "
-                "VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(user_id, stable_id) DO UPDATE SET "
-                "wrong_count = wrong_count + 1, last_wrong_at = excluded.last_wrong_at, "
-                "last_answer = excluded.last_answer, mastered = 0",
-                (row["user_id"], sid, bank_version_id, at, choice or None),
-            )
+        record_answer(conn, user_id=row["user_id"], stable_id=sid, bank_version_id=bank_version_id,
+                      qtype=snap["qtype"], result=result, answer=choice, at=at)
+        if row["lifesaver_rule"] and snap.get("is_protected") and result in ("wrong", "blank"):
+            lifesaver_wrong.append(sid)
     conn.executemany(
         "INSERT INTO attempt_answers (attempt_id, stable_id, user_answer, score, graded_result, graded_by, graded_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(attempt_id, stable_id) DO UPDATE SET "
@@ -322,12 +320,19 @@ def _finalize(conn: sqlite3.Connection, row: sqlite3.Row, answers: dict[str, str
     status = "expired" if expired else ("pending_review" if pending else "submitted")
     if row["exam_mode"] == "self_service" and pending:
         status = "pending_review"
+    # 保命题否决：启用规则的考试只要有一道保命题答错或未作答，整卷记 0 分、不通过（逐题得分照常保留）
+    score = 0.0 if lifesaver_wrong else round(total, 6)
+    if lifesaver_wrong:
+        passed = 0
+    else:
+        passed = None if pending and row["exam_mode"] == "self_service" else int(score >= pass_score)
     conn.execute(
-        "UPDATE attempts SET score = ?, passed = ?, status = ?, submitted_at = ? WHERE id = ?",
-        (round(total, 6), None if pending and row["exam_mode"] == "self_service" else int(total >= pass_score), status, at, row["id"]),
+        "UPDATE attempts SET score = ?, passed = ?, status = ?, submitted_at = ?, lifesaver_wrong = ? WHERE id = ?",
+        (score, passed, status, at, json_dumps(lifesaver_wrong) if lifesaver_wrong else None, row["id"]),
     )
     audit.log(conn, actor, "exam.submit", f"attempts:{row['id']}", at=at,
-              after={"score": round(total, 6), "status": status, "pending": pending,
+              after={"score": score, "raw_score": round(total, 6), "status": status, "pending": pending,
+                     "lifesaver_wrong": lifesaver_wrong,
                      "graded_by": "server", "answers": len(answers)},
               detail="服务端按 paper_snapshot 判分；客户端上送的 score/elapsed/is_correct 一律忽略")
 
@@ -366,6 +371,7 @@ def result_view(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
             "score": snap["score"],
             "earned": float(g["score"]) if g and g["score"] is not None else 0.0,
             "result": result,
+            "is_protected": int(snap.get("is_protected") or 0),
             "analysis": analysis,
             "analysis_diff": analysis and trap_diff(snap.get("qtype"), snap.get("answer"), snap["stem"], analysis),
         })
@@ -379,10 +385,16 @@ def result_view(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
                                 for s in objective_items if s["stable_id"] in graded), Decimal(0)))
     if pending and row["exam_mode"] == "self_service":
         score, passed = None, None
+    wrong_ids = set(_loads(row["lifesaver_wrong"], []))
+    lifesaver_wrong = [{"seq": s["seq"], "stable_id": s["stable_id"], "stem": s["stem"]}
+                       for s in snapshots if s["stable_id"] in wrong_ids]
+    raw_score = float(sum((Decimal(str(g["score"] or 0)) for g in graded.values()), Decimal(0)))
     result = {
         "objective_score": objective_score, "objective_total": objective_total,
         "score": score, "total_score": total, "pass_score": pass_score, "passed": passed,
         "pending_count": pending, "items": items,
+        "lifesaver_rule": bool(row["lifesaver_rule"]), "lifesaver_wrong": lifesaver_wrong,
+        "raw_score": raw_score,
     }
     responses = [
         {"stable_id": g["stable_id"], "choice": g["user_answer"] or ""}
@@ -417,6 +429,7 @@ def _base_view(conn: sqlite3.Connection, row: sqlite3.Row, tpl: sqlite3.Row,
         "pass_score": float(row["pass_score_snapshot"] if row["pass_score_snapshot"] is not None else tpl["pass_score"]),
         "snapshot_hash": paper["snapshot_hash"],
         "seed": paper["seed"],
+        "lifesaver_rule": bool(row["lifesaver_rule"]),
         "questions": [question_dto(s) for s in read_snapshot(conn, row["paper_id"])],
     }
 
@@ -477,6 +490,7 @@ def list_my_exams(conn: sqlite3.Connection, user: dict | sqlite3.Row) -> list[di
             "deadline_at": r["deadline_at"], "status": r["status"],
             "score": None if r["exam_mode"] == "self_service" and r["status"] == "pending_review" else r["score"], "total_score": r["paper_total"],
             "passed": None if r["passed"] is None else bool(r["passed"]),
+            "lifesaver_failed": bool(r["lifesaver_wrong"]),
             "person_category": r["person_category_snapshot"],
             "specialty_code": r["specialty_snapshot"],
         }
@@ -500,8 +514,12 @@ def recompute_score(conn: sqlite3.Connection, attempt_id: int, *, at: str | None
     tpl = conn.execute("SELECT pass_score FROM paper_templates WHERE id = ?", (paper["template_id"],)).fetchone()
     pass_score = float(row["pass_score_snapshot"] if row["pass_score_snapshot"] is not None else tpl["pass_score"])
     status = "pending_review" if pending else "graded"
+    if row["lifesaver_wrong"]:
+        total, passed = 0.0, 0  # 保命题否决：重算后仍记 0 分、不通过
+    else:
+        passed = None if pending and row["exam_mode"] == "self_service" else int(total >= pass_score)
     conn.execute(
         "UPDATE attempts SET score = ?, passed = ?, status = ? WHERE id = ?",
-        (round(total, 6), None if pending and row["exam_mode"] == "self_service" else int(total >= pass_score), status, attempt_id),
+        (round(total, 6), passed, status, attempt_id),
     )
     return round(total, 6)

@@ -36,6 +36,7 @@ EXPORT_FIELDS: list[tuple[str, str]] = [
     ("total_score", "总分"),
     ("pass_score", "及格线"),
     ("passed", "是否及格"),
+    ("lifesaver_failed", "保命题否决"),
     ("required_score", "19必答得分"),
     ("manual_score", "简答人工分"),
     ("status", "状态"),
@@ -109,6 +110,7 @@ def rows_for(conn: sqlite3.Connection, user: dict | sqlite3.Row, *, batch_id: An
             "exam_mode": "模拟考试" if a["exam_mode"] == "self_service" else "管理场次",
             "pass_score": fmt_num(a["pass_score_snapshot"] if a["pass_score_snapshot"] is not None else a["pass_score"]),
             "passed": "" if a["passed"] is None else ("是" if a["passed"] else "否"),
+            "lifesaver_failed": ("是" if a["lifesaver_wrong"] else "否") if a["lifesaver_rule"] else "",
             "required_score": fmt_num(required_score), "manual_score": fmt_num(manual),
             "status": ("待评分" if a["status"] == "pending_review" else "已出分" if a["status"] == "graded" else a["status"]) if a["exam_mode"] == "self_service" else a["status"],
         })

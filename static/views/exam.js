@@ -65,6 +65,7 @@ function runPaper(view, attemptId, attempt) {
       countEl,
       submitBtn
     ),
+    attempt.lifesaver_rule ? h("div", { class: "alert alert-warning" }, "本场启用保命题规则：标有「保命题」的题答错或未作答，整卷记 0 分。") : null,
     statusEl,
     h("div", { class: "paper-layout" },
       paperEl,
@@ -228,6 +229,23 @@ function runPaper(view, attemptId, attempt) {
   };
 }
 
+/** 保命题否决提示：「保命题答错 N 道（第 3、17 题），整卷记 0 分；卷面得分 X」，题号可点击定位到题卡。 */
+function lifesaverAlert(res, questions) {
+  const wrong = res.lifesaver_wrong || [];
+  if (!wrong.length) return null;
+  const links = [];
+  wrong.forEach((w, k) => {
+    if (k) links.push("、");
+    const idx = questions.findIndex((q) => q.stable_id === w.stable_id);
+    links.push(h("button", {
+      type: "button", class: "inline-link",
+      onclick: () => { const el = document.getElementById(`question-${idx}`); if (el) scrollToEl(el); },
+    }, String(w.seq)));
+  });
+  return h("div", { class: "alert alert-danger", role: "alert" },
+    `保命题答错 ${wrong.length} 道（第 `, ...links, ` 题），整卷记 0 分；卷面得分 ${res.raw_score}`);
+}
+
 /** 成绩页：只展示服务端给出的得分 / 对错结论 / 解析，不展示判分依据。 */
 function renderResult(view, data, questionsIn, localChoices) {
   const res = data.result || data;
@@ -266,6 +284,7 @@ function renderResult(view, data, questionsIn, localChoices) {
         .filter(Boolean)
         .join(" · ")
     ),
+    lifesaverAlert(res, questions),
     pending > 0 ? h("div", { class: "alert alert-warning" }, data.exam_mode === "self_service" ? `待评分：${pending} 道简答题；客观题 ${res.objective_score} / ${res.objective_total} 分。` : `${pending} 道简答题待阅卷。`) : null
   );
 

@@ -2340,6 +2340,23 @@ input[type="file"].input::file-selector-button:hover {
   margin-bottom: 0.75rem;
 }
 
+.inline-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.q-head-l {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .q-no {
   font-family: var(--font-num);
   font-weight: 700;

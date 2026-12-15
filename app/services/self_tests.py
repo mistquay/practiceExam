@@ -93,7 +93,7 @@ def start(conn, user, body):
               'specialty_codes': body.specialty_codes, 'scope_mode': body.scope_mode,
               'source_file_ids': body.source_file_ids, 'subject_ids': body.subject_ids,
               'counts': {q: counts.get(q, 0) for q in QTYPES},
-              'duration_min': body.duration_min, 'total_score': 100,
+              'duration_min': body.duration_min, 'total_score': 100, 'lifesaver_rule': body.lifesaver_rule,
               'score_rule': 'equal_cents_remainder_by_sequence', 'grading': 'objective_then_self_review'}
     specialty_snapshot = ';'.join(body.specialty_codes) or body.specialty_code
     items = []
@@ -105,6 +105,7 @@ def start(conn, user, body):
             'answer': q['answer'], 'answer_raw': q['answer_raw'], 'basis': q['basis'],
             'analysis': q['analysis'], 'score': (base + int(i < remainder)) / 100,
             'is_required': int(q['is_required']),
+            'is_protected': int(q['is_protected']),
         })
     snapshot_hash = sha256_text(json_dumps({'selection': config, 'items': items, 'seed': seed}))
     deadline = add_minutes(moment, body.duration_min)
@@ -126,10 +127,10 @@ def start(conn, user, body):
         conn.execute('UPDATE papers SET selection_json=? WHERE id=?', (selection_str, paper_id))
         cur = conn.execute(
             "INSERT INTO attempts (user_id, paper_id, person_category_snapshot, specialty_snapshot, "
-            "started_at, deadline_at, exam_mode, pass_score_snapshot, duration_min_snapshot) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'self_service', 60, ?)",
+            "started_at, deadline_at, exam_mode, pass_score_snapshot, duration_min_snapshot, lifesaver_rule) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'self_service', 60, ?, ?)",
             (user['id'], paper_id, body.person_category, specialty_snapshot, at,
-             deadline, body.duration_min))
+             deadline, body.duration_min, int(body.lifesaver_rule)))
         aid = cur.lastrowid
         audit.log(conn, user['employee_no'], 'self_test.start', f'attempts:{aid}', at=at, after=config)
     return exam.view(conn, user, aid)

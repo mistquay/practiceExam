@@ -4,8 +4,37 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from app import config
+from app.models import QTYPE_SHORT
 from app.services.errors import not_found
 from app.services.db import write_tx
+
+
+def record_answer(conn: sqlite3.Connection, *, user_id: int, stable_id: str, bank_version_id: int,
+                  qtype: str, result: str, answer: str | None, at: str) -> None:
+    """练习 / 考试判分后同步错题本（调用方负责事务）。
+
+    答错或客观题未作答：进错题本（已在则错误次数 +1）并清零连续答对；
+    答对：已在错题本的题连续答对 +1，达到 WRONG_BOOK_MASTER_STREAK 即移出；
+    pending（待评分）与简答题未作答不处理。
+    """
+    if result == "wrong" or (result == "blank" and qtype != QTYPE_SHORT):
+        conn.execute(
+            "INSERT INTO wrong_book (user_id, stable_id, bank_version_id, wrong_count, last_wrong_at, last_answer) "
+            "VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(user_id, stable_id) DO UPDATE SET "
+            "wrong_count = wrong_count + 1, last_wrong_at = excluded.last_wrong_at, "
+            "last_answer = excluded.last_answer, mastered = 0, correct_streak = 0",
+            (user_id, stable_id, bank_version_id, at, answer or None),
+        )
+    elif result == "right":
+        conn.execute(
+            "UPDATE wrong_book SET correct_streak = correct_streak + 1 WHERE user_id = ? AND stable_id = ?",
+            (user_id, stable_id),
+        )
+        conn.execute(
+            "DELETE FROM wrong_book WHERE user_id = ? AND stable_id = ? AND correct_streak >= ?",
+            (user_id, stable_id, config.WRONG_BOOK_MASTER_STREAK),
+        )
 
 
 def list_wrong(conn: sqlite3.Connection, user: dict | sqlite3.Row,
@@ -25,7 +54,8 @@ def list_wrong(conn: sqlite3.Connection, user: dict | sqlite3.Row,
         {
             "stable_id": r["stable_id"], "stem": r["stem"], "qtype": r["qtype"],
             "wrong_count": r["wrong_count"], "last_wrong_at": r["last_wrong_at"],
-            "last_answer": r["last_answer"], "mastered": bool(r["mastered"]),
+            "last_answer": r["last_answer"],
+            "correct_streak": r["correct_streak"], "master_streak": config.WRONG_BOOK_MASTER_STREAK,
             "bank_version_id": r["bank_version_id"],
         }
         for r in conn.execute(sql, params).fetchall()
