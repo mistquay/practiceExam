@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import sqlite3
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import StrictInt
 
 from app.schemas.dto import StrictDto
-from app.services import overview, subjects
+from app.services import overview, question_search, subjects
 from app.services.practice import active_bank_id
 from .deps import current_user, get_conn
 
@@ -51,3 +51,10 @@ def scope_preview(person_category: str, specialty_code: str | None = None, bank_
                   _user=Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
     """选方向时的范围预览：题库文件数与去重题数。"""
     return subjects.scope_summary(conn, active_bank_id(conn, bank_id), person_category, specialty_code)
+
+
+@router.get("/api/questions/search")
+def search_questions(q: str = Query(max_length=100), limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0),
+                     _user=Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
+    """按题干、选项或答案搜题，列出所属题库与原始题库文件。"""
+    return question_search.search(conn, q, limit=limit, offset=offset)

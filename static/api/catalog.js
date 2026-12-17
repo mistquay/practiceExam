@@ -23,3 +23,5 @@ export const saveProfile = async ({ bankId, personCategory, specialtyCode }) => 
 
 export const getScopePreview = ({ bankId, personCategory, specialtyCode }) =>
   get("/api/me/scope", { bank_id: bankId, person_category: personCategory, specialty_code: specialtyCode });
+
+export const searchQuestions = ({ q, limit, offset }) => get("/api/questions/search", { q, limit, offset });

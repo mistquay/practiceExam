@@ -16,6 +16,7 @@ const routes = [
   { pattern: "/register", load: () => import("./views/register.js"), public: true },
   { pattern: "/", load: () => import("./views/home.js") },
   { pattern: "/bank", load: () => import("./views/bank.js") },
+  { pattern: "/search", load: () => import("./views/search.js") },
   { pattern: "/mock", load: () => import("./views/mock.js") },
   { pattern: "/practice", load: () => import("./views/practice.js") },
   { pattern: "/exam/:id", load: () => import("./views/exam.js") },
@@ -202,6 +203,7 @@ onProfileChange((data) => {
 const NAV_LINKS = [
   ["/", "学习台", "home"],
   ["/bank", "题库", "bank"],
+  ["/search", "搜题", "search"],
   ["/mock", "模拟考试", "exam"],
   ["/wrong", "错题本", "wrong"],
   ["/records", "练习记录", "records"],
