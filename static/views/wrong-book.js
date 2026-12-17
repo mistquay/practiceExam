@@ -6,18 +6,23 @@ import { getSelection } from "../state/selection.js";
 import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
 import { dataTable } from "../components/table.js";
 import { toast, toastError } from "../components/toast.js";
+import { confirmDialog } from "../components/dialog.js";
+
+/** 练习错题本的路由（错题本页、练习完成页共用） */
+export function wrongPracticePath(bank) {
+  const q = new URLSearchParams({ bank, person: "", order: "random", source: "wrong", count: "50" });
+  const { specialtyCode } = getSelection();
+  if (specialtyCode) q.set("specialty", specialtyCode);
+  return `/practice?${q.toString()}`;
+}
 
 export async function render(view, { navigate }) {
-  const { bankId, specialtyCode } = getSelection();
+  const { bankId } = getSelection();
   const body = h("div");
   const practiceBtn = h("button", { class: "btn btn-primary btn-sm" }, "练习错题");
   const clearBtn = h("button", { class: "btn btn-danger btn-sm" }, "清空错题本");
 
-  function practiceWrong(bank) {
-    const q = new URLSearchParams({ bank, person: "", order: "random", source: "wrong", count: "50" });
-    if (specialtyCode) q.set("specialty", specialtyCode);
-    navigate(`/practice?${q.toString()}`);
-  }
+  const practiceWrong = (bank) => navigate(wrongPracticePath(bank));
 
   // 练习已不要求专业；未在选题页选过题库时，默认用第一个已发布题库
   practiceBtn.addEventListener("click", async () => {
@@ -38,7 +43,7 @@ export async function render(view, { navigate }) {
   });
 
   clearBtn.addEventListener("click", async () => {
-    if (!window.confirm("确定清空全部错题记录吗？此操作不可恢复。")) return;
+    if (!(await confirmDialog({ title: "清空错题本", confirmText: "清空", danger: true, message: "确定清空全部错题记录吗？此操作不可恢复。" }))) return;
     try {
       await clearWrong();
       toast("错题本已清空", "success");

@@ -16,6 +16,7 @@ import { getUser } from "../../state/session.js";
 import { h, mount, loading, errorBox, fmtDateTime } from "../../components/dom.js";
 import { dataTable } from "../../components/table.js";
 import { toast, toastError } from "../../components/toast.js";
+import { confirmDialog } from "../../components/dialog.js";
 
 const PAGE_SIZE = 20;
 const CSV_TEMPLATE = "\ufeffemployee_no,name,team,role,initial_password\nE001,张三,配电一班,examinee,Init@12345\n";
@@ -350,7 +351,7 @@ export async function render(view) {
           class: "btn btn-outline btn-sm",
           disabled: sessions.length === 0,
           onclick: async () => {
-            if (!window.confirm(`确定强制下线 ${u.name}（${u.employee_no}）的全部活跃会话？`)) return;
+            if (!(await confirmDialog({ title: "强制下线", confirmText: "强制下线", danger: true, message: `确定强制下线 ${u.name}（${u.employee_no}）的全部活跃会话？` }))) return;
             kickBtn.disabled = true;
             try {
               const r = await revokeUserSessions(u.id);
@@ -424,7 +425,7 @@ export async function render(view) {
 
   /* ---------- 行内快捷操作 ---------- */
   async function onReset(user) {
-    if (!window.confirm(`确定重置 ${user.name}（${user.employee_no}）的密码？重置后该账号现有登录会话将立即失效。`)) return;
+    if (!(await confirmDialog({ title: "重置密码", confirmText: "重置", danger: true, message: `确定重置 ${user.name}（${user.employee_no}）的密码？重置后该账号现有登录会话将立即失效。` }))) return;
     try {
       const r = await resetPassword(user.id);
       if (r && r.temp_password) {
@@ -445,7 +446,7 @@ export async function render(view) {
 
   async function onToggle(user) {
     const next = !user.active;
-    if (!window.confirm(`确定${next ? "启用" : "停用"} ${user.name}（${user.employee_no}）？`)) return;
+    if (!(await confirmDialog({ title: next ? "启用账号" : "停用账号", danger: !next, message: `确定${next ? "启用" : "停用"} ${user.name}（${user.employee_no}）？` }))) return;
     try {
       await setUserActive(user.id, next);
       toast(next ? "已启用" : "已停用并下线旧会话", "success");
@@ -456,7 +457,7 @@ export async function render(view) {
   }
 
   async function onSoftDelete(user) {
-    if (!window.confirm(`确定软删除 ${user.name}（${user.employee_no}）？\n账号将从默认列表隐藏并禁止登录，历史成绩、练习和审计记录会完整保留，后续可在「已软删除」中恢复。`)) return;
+    if (!(await confirmDialog({ title: "软删除账号", confirmText: "软删除", danger: true, message: `确定软删除 ${user.name}（${user.employee_no}）？\n账号将从默认列表隐藏并禁止登录，历史成绩、练习和审计记录会完整保留，后续可在「已软删除」中恢复。` }))) return;
     try {
       await softDeleteUser(user.id);
       toast("用户已软删除（可随时恢复）", "success");
@@ -467,7 +468,7 @@ export async function render(view) {
   }
 
   async function onRestore(user) {
-    if (!window.confirm(`确定恢复 ${user.name}（${user.employee_no}）并重新启用？`)) return;
+    if (!(await confirmDialog({ title: "恢复账号", message: `确定恢复 ${user.name}（${user.employee_no}）并重新启用？` }))) return;
     try {
       await restoreUser(user.id);
       toast("用户已恢复并启用", "success");

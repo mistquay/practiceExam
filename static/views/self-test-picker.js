@@ -3,6 +3,7 @@ import { post, requestWithMeta } from "../api/http.js";
 import { scopePicker } from "../components/scope-picker.js";
 import { h, mount, loading, errorBox } from "../components/dom.js";
 import { toastError } from "../components/toast.js";
+import { confirmDialog } from "../components/dialog.js";
 
 import { TYPES, validateCounts, ratioCounts, countsToPercentages } from "../components/self-test-counts.js";
 export async function renderSelfTestPicker(box, { bankId, dim, navigate }) {
@@ -88,7 +89,7 @@ export async function renderSelfTestPicker(box, { bankId, dim, navigate }) {
     event.preventDefault();
     summarize();
     if (start.disabled || !event.target.reportValidity()) return;
-    if (!window.confirm(`开始模拟考试？限时 ${duration.value} 分钟。`)) return;
+    if (!(await confirmDialog({ title: "开始模拟考试", confirmText: "开始考试", message: `开始模拟考试？限时 ${duration.value} 分钟。` }))) return;
     busy = true; summarize();
     try {
       const { data } = await requestWithMeta("POST", "/api/self-tests/start", { body: { ...scope(), counts: counts(), duration_min: Number(duration.value) } });

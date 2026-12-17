@@ -2,11 +2,26 @@ import { get, post } from "../api/http.js";
 import { h, mount, loading, errorBox } from "../components/dom.js";
 import { toastError } from "../components/toast.js";
 
+// 交卷后答错的客观题：正确选项标绿、选错的选项标红，返回「正确答案：X」行
+export function revealKey(card, key) {
+  const picked = [];
+  card.querySelectorAll(".q-option").forEach((opt) => {
+    const input = opt.querySelector("input");
+    if (key.includes(input.value)) {
+      opt.classList.add("is-key");
+      picked.push(card.dataset.kind === "judge" ? opt.querySelector(".q-option-text").textContent : input.value);
+    } else if (input.checked) opt.classList.add("is-miss");
+  });
+  return h("div", { class: "key-line" }, h("strong", null, "正确答案："), picked.join("、") || key);
+}
+
+// 渲染简答自评区，并返回客观题正确答案 Map(stable_id → 字母串)，供成绩页标注错题
 export async function renderSelfReview(box, attemptId, onRated) {
-  mount(box, loading("正在读取交卷后的简答参考答案…"));
+  mount(box, loading("正在读取交卷后的参考答案…"));
   try {
     const data = await get(`/api/self-tests/${encodeURIComponent(attemptId)}/review`);
-    if (!data.items.length) { mount(box); return; }
+    const keys = new Map(data.objective.map((q) => [q.stable_id, q.answer]));
+    if (!data.items.length) { mount(box); box.hidden = true; return keys; }
     mount(box, h("h2", { class: "card-title" }, "简答题评分"),
       h("p", { class: "hint" }, "对照答案评分，确认后不能修改。"),
       data.items.map(q => {
@@ -26,5 +41,6 @@ export async function renderSelfReview(box, attemptId, onRated) {
           h("p", { class: "question-analysis" }, `参考答案：${q.reference_answer}`),
           q.pending ? form : h("p", null, `得分 ${q.earned} / ${q.max_score}`));
       }));
-  } catch (err) { mount(box, errorBox(err)); }
+    return keys;
+  } catch (err) { mount(box, errorBox(err)); return new Map(); }
 }

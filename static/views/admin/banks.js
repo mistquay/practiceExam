@@ -5,6 +5,7 @@ import { clearProfile } from "../../state/profile.js";
 import { h, mount, loading, errorBox, fmtDateTime } from "../../components/dom.js";
 import { dataTable } from "../../components/table.js";
 import { toast, toastError } from "../../components/toast.js";
+import { confirmDialog } from "../../components/dialog.js";
 
 const STATUS = { draft: "草稿", active: "已发布", archived: "已归档" };
 
@@ -16,7 +17,7 @@ export async function render(view) {
   renderImport(importBox, load);
 
   async function onPublish(bank) {
-    if (!window.confirm(`发布「${bank.name || bank.code}」？当前题库将归档，之后练习使用此版本。`)) return;
+    if (!(await confirmDialog({ title: "发布题库", confirmText: "发布", message: `发布「${bank.name || bank.code}」？当前题库将归档，之后练习使用此版本。` }))) return;
     try {
       await publishBank(bank.id);
       clearCache();

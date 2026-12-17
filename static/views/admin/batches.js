@@ -3,6 +3,7 @@ import { listBatches, createBatch, setBatchStatus, listTemplates, listBankVersio
 import { h, mount, loading, errorBox, fmtDateTime } from "../../components/dom.js";
 import { dataTable } from "../../components/table.js";
 import { toast, toastError } from "../../components/toast.js";
+import { confirmDialog } from "../../components/dialog.js";
 
 const STATUS = { draft: "未开放", open: "开放中", closed: "已关闭", cancelled: "已取消" };
 
@@ -43,7 +44,7 @@ export async function render(view) {
   );
 
   async function onStatus(batch, status) {
-    if (!window.confirm(`确定将场次「${batch.code}」设为${STATUS[status]}？`)) return;
+    if (!(await confirmDialog({ title: "修改场次状态", message: `确定将场次「${batch.code}」设为${STATUS[status]}？` }))) return;
     try {
       await setBatchStatus(batch.id, status);
       toast("已更新", "success");

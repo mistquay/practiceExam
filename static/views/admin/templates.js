@@ -3,6 +3,7 @@ import { listTemplates, setTemplateStatus } from "../../api/admin.js";
 import { h, mount, loading, errorBox } from "../../components/dom.js";
 import { dataTable } from "../../components/table.js";
 import { toast, toastError } from "../../components/toast.js";
+import { confirmDialog } from "../../components/dialog.js";
 
 const TYPES = { practice: "练习", mock: "模拟", formal: "正式", makeup: "补考" };
 
@@ -21,7 +22,7 @@ export async function render(view) {
 
   async function onToggle(t) {
     const next = t.status === "active" ? "disabled" : "active";
-    if (!window.confirm(`确定${next === "active" ? "启用" : "停用"}模板「${t.name || t.code}」？`)) return;
+    if (!(await confirmDialog({ title: next === "active" ? "启用模板" : "停用模板", danger: next !== "active", message: `确定${next === "active" ? "启用" : "停用"}模板「${t.name || t.code}」？` }))) return;
     try {
       await setTemplateStatus(t.id, next);
       toast("已更新", "success");

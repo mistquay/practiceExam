@@ -9,6 +9,7 @@ import { renderQuestionCard, readChoice, lockCard, markCard, kindOf } from "../c
 import { renderNav, updateNavItem } from "../components/question-nav.js";
 import { toastError } from "../components/toast.js";
 import { trapDiffNode } from "../components/trap-diff.js";
+import { wrongPracticePath } from "./wrong-book.js";
 
 const AUTO_NEXT_MS = 380;
 const PLACEHOLDERS = new Set(["\\", "/", "-", "—", "无"]);
@@ -385,8 +386,8 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
             ? h("button", {
               type: "button",
               class: "btn btn-primary",
-              onclick: () => onReplay(wrongQuestions.slice(), "练习 · 重练本次错题"),
-            }, `重练本次错题（${wrongQuestions.length} 题）`)
+              onclick: () => onReplay(wrongQuestions.slice(), "练习 · 只练本次错题"),
+            }, `只练本次错题（${wrongQuestions.length} 题）`)
             : null,
           h("button", {
             type: "button",
@@ -400,6 +401,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
               onclick: () => navigate(againPath),
             }, "再练一组")
             : null,
+          h("button", { type: "button", class: "btn btn-ghost", onclick: () => navigate(wrongPracticePath(String(bankId))) }, "练习错题本"),
           h("button", { type: "button", class: "btn btn-ghost", onclick: () => navigate("/wrong") }, "查看错题本"),
           h("button", { type: "button", class: "btn btn-ghost", onclick: () => navigate("/") }, "返回学习台")))
     );

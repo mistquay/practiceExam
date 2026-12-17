@@ -9,6 +9,7 @@ import { TYPES } from "../components/self-test-counts.js";
 import { renderSelfTestPicker } from "./self-test-picker.js";
 import { h, mount, loading, errorBox } from "../components/dom.js";
 import { toastError } from "../components/toast.js";
+import { confirmDialog } from "../components/dialog.js";
 
 // 第一版试卷口径（README 待确认项 4）：100 题，单选 40 / 多选 30 / 判断 30，60 分钟
 const PLAN = { "单选题": 40, "多选题": 30, "判断题": 30, "简答题": 0 };
@@ -62,7 +63,7 @@ export async function render(view, { navigate, query }) {
       subjectIds.length ? h("a", { class: "btn btn-ghost", href: "#/mock" }, "改为按考试范围") : null));
 
   async function begin() {
-    if (!window.confirm(`开始模拟考试？共 ${total} 题，限时 ${DURATION} 分钟。\n保命题答错或未作答，整卷记 0 分。`)) return;
+    if (!(await confirmDialog({ title: "开始模拟考试", confirmText: "开始考试", message: `开始模拟考试？共 ${total} 题，限时 ${DURATION} 分钟。\n保命题答错或未作答，整卷记 0 分。` }))) return;
     start.disabled = true;
     try {
       const { data: res } = await requestWithMeta("POST", "/api/self-tests/start",

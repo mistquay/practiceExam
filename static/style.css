@@ -2415,6 +2415,31 @@ input[type="file"].input::file-selector-button:hover {
   border-color: var(--primary);
 }
 
+/* 交卷后答错题：正确选项标绿、选错的选项标红（:has(input) 用于压过上面的选中态） */
+.q-option.is-key:has(input),
+.q-option.is-key:has(input):hover {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.q-option.is-miss:has(input),
+.q-option.is-miss:has(input):hover {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+}
+
+.q-option.is-key .q-option-key {
+  color: var(--ok-ink);
+}
+
+.q-option.is-miss .q-option-key {
+  color: var(--bad-ink);
+}
+
+.key-line strong {
+  color: var(--ok-ink);
+}
+
 .q-option input {
   width: 1.1rem;
   height: 1.1rem;
@@ -2495,6 +2520,7 @@ input[type="file"].input::file-selector-button:hover {
 .result-summary {
   background: linear-gradient(160deg, var(--primary-soft), var(--panel) 65%);
   border-color: var(--primary-line);
+  scroll-margin-top: calc(var(--sticky-top) + 1rem);
 }
 
 .kbd-hint {
@@ -3363,6 +3389,50 @@ kbd {
   padding-bottom: 0.85rem;
   margin-bottom: 1rem;
   border-bottom: 1px solid var(--border-soft);
+}
+
+.dialog-card {
+  width: min(420px, 100%);
+  animation: dialog-pop 0.16s ease-out;
+}
+
+.dialog-card .card-title {
+  margin: 0 0 0.6rem;
+}
+
+.dialog-message {
+  margin: 0;
+  color: var(--text-soft);
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 1.35rem;
+}
+
+@keyframes dialog-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .dialog-card {
+    padding: 1.25rem 1.2rem;
+  }
+
+  .dialog-actions .btn {
+    flex: 1;
+  }
 }
 
 .temp-pwd-box {

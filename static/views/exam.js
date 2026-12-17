@@ -1,7 +1,7 @@
 // 考试视图：整卷作答 → 交卷 → 成绩。
 // 约束：只使用考试 DTO（题干 / 选项 / 分值），不持有、不渲染任何判分依据；
 // 计时只认服务端 deadline_at + server_now，断线重连不重置剩余时间；判分完全在服务端。
-import { renderSelfReview } from "./self-test-review.js";
+import { renderSelfReview, revealKey } from "./self-test-review.js";
 import { getAttempt, submitExam } from "../api/exam.js";
 import { loadDraft, saveDraft, clearDraft } from "../state/exam-draft.js";
 import { invalidateCache } from "../state/cache.js";
@@ -10,6 +10,7 @@ import { renderQuestionCard, readChoice, lockCard, markCard } from "../component
 import { renderNav, updateNavItem } from "../components/question-nav.js";
 import { createCountdown, fmtRemaining } from "../components/countdown.js";
 import { toast, toastError } from "../components/toast.js";
+import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
 
 const PAPER_TYPE_NAMES = { mock: "模拟考试", formal: "正式考试", makeup: "补考" };
@@ -151,7 +152,8 @@ function runPaper(view, attemptId, attempt) {
     if (!auto) {
       const left = questions.length - filledCount();
       const tip = left > 0 ? `还有 ${left} 题未作答，` : "";
-      if (!window.confirm(`${tip}确定交卷吗？交卷后不能修改。`)) return;
+      if (!(await confirmDialog({ title: "确认交卷", confirmText: "交卷", message: `${tip}确定交卷吗？交卷后不能修改。` }))) return;
+      if (submitting || finished) return; // 弹窗期间可能已到时自动交卷
     }
     submitting = true;
     flushDraft();
@@ -198,7 +200,8 @@ function runPaper(view, attemptId, attempt) {
     invalidateCache("overview:");
     invalidateCache("catalog:");
     detach();
-    renderResult(view, result, questions, choices);
+    // 交卷后直接定位到成绩区，不用再往上翻找分数
+    scrollToEl(renderResult(view, result, questions, choices));
   }
 
   const onVisible = () => resync();
@@ -263,6 +266,7 @@ function renderResult(view, data, questionsIn, localChoices) {
   const pending = res.pending_count ?? items.filter((it) => it.result === "pending").length;
   const wrongCount = items.filter((it) => isLost(it.result)).length;
   let onlyWrong = false;
+  let keyOf = new Map(); // 模拟考试交卷后由自评接口补充，答错题标出正确选项
 
   const passedText = res.passed === true ? "通过" : res.passed === false ? "未通过" : "待定";
   const summary = h(
@@ -308,6 +312,7 @@ function renderResult(view, data, questionsIn, localChoices) {
     mount(
       card.querySelector(".question-feedback"),
       h("div", null, h("strong", null, `${label}：`), `${it.earned ?? 0} / ${it.score ?? q.score ?? "—"} 分`),
+      isLost(it.result) && keyOf.get(q.stable_id) ? revealKey(card, keyOf.get(q.stable_id)) : null,
       it.analysis ? trapDiffNode(it.analysis_diff) : null,
       it.analysis ? h("div", null, h("strong", null, "解析："), it.analysis) : null
     );
@@ -371,5 +376,9 @@ function renderResult(view, data, questionsIn, localChoices) {
   if (data.exam_mode === "self_service") renderSelfReview(reviewBox, data.attempt_id || data.id, async () => {
     const latest = await getAttempt(data.attempt_id || data.id);
     renderResult(view, latest, latest.questions || [], null);
+  }).then((keys) => {
+    keyOf = keys;
+    if (keys.size) drawList();
   });
+  return summary;
 }

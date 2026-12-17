@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 
 from app.models import QTYPES, QTYPE_SHORT
 from app.rules.paper import PaperDraft, read_snapshot, store_paper
+from app.rules.scoring import norm_answer
 from app.services import audit, exam
 from app.services.db import write_tx
 from app.services.errors import bad_request, conflict, not_found
@@ -150,15 +151,17 @@ def review(conn, user, attempt_id):
     answers = {r['stable_id']: r for r in conn.execute(
         'SELECT * FROM attempt_answers WHERE attempt_id=?', (attempt_id,))}
     items = []
+    objective = []
     for q in read_snapshot(conn, row['paper_id']):
         if q['qtype'] != QTYPE_SHORT:
+            objective.append({'stable_id': q['stable_id'], 'answer': norm_answer(q.get('answer'))})
             continue
         a = answers.get(q['stable_id'])
         items.append({'stable_id': q['stable_id'], 'seq': q['seq'], 'stem': q['stem'],
                       'reference_answer': q.get('answer_raw') or q.get('answer') or '题库未提供参考答案，请自行核对资料。',
                       'own_answer': a['user_answer'] if a else '', 'max_score': q['score'],
                       'earned': a['score'] if a else 0, 'pending': bool(a and a['graded_result'] == 'pending')})
-    return {'items': items}
+    return {'items': items, 'objective': objective}
 
 
 def rate(conn, user, attempt_id, stable_id, value):
