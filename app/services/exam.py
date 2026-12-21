@@ -430,8 +430,24 @@ def _base_view(conn: sqlite3.Connection, row: sqlite3.Row, tpl: sqlite3.Row,
         "snapshot_hash": paper["snapshot_hash"],
         "seed": paper["seed"],
         "lifesaver_rule": bool(row["lifesaver_rule"]),
+        "marked": [r[0] for r in conn.execute(
+            "SELECT stable_id FROM attempt_marks WHERE attempt_id = ?", (row["id"],))],
         "questions": [question_dto(s) for s in read_snapshot(conn, row["paper_id"])],
     }
+
+
+def set_mark(conn: sqlite3.Connection, user: dict | sqlite3.Row, attempt_id: int,
+             stable_id: str, marked: bool) -> None:
+    """标记 / 取消标记不确定的题：只给本人回头检查用，不参与判分。"""
+    with write_tx(conn):
+        row = _attempt(conn, user, attempt_id)
+        if stable_id not in {s["stable_id"] for s in read_snapshot(conn, row["paper_id"])}:
+            raise not_found("题目不在本场试卷中")
+        if marked:
+            conn.execute("INSERT OR IGNORE INTO attempt_marks (attempt_id, stable_id, created_at) VALUES (?, ?, ?)",
+                         (attempt_id, stable_id, now_iso()))
+        else:
+            conn.execute("DELETE FROM attempt_marks WHERE attempt_id = ? AND stable_id = ?", (attempt_id, stable_id))
 
 
 def view(conn: sqlite3.Connection, user: dict | sqlite3.Row, attempt_id: int) -> dict[str, Any]:

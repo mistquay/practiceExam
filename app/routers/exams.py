@@ -52,3 +52,17 @@ def submit(attempt_id: int, body: ExamSubmitIn, user=Depends(current_user),
            conn: sqlite3.Connection = Depends(get_conn)):
     # body 里伪造的 score / elapsed / is_correct 已被 DTO 的 extra="ignore" 丢弃
     return exam_service.submit(conn, user, attempt_id, body.responses)
+
+
+@router.put("/{attempt_id}/marks/{stable_id}")
+def mark(attempt_id: int, stable_id: str, user=Depends(current_user),
+         conn: sqlite3.Connection = Depends(get_conn)):
+    exam_service.set_mark(conn, user, attempt_id, stable_id, True)
+    return {"ok": True}
+
+
+@router.delete("/{attempt_id}/marks/{stable_id}")
+def unmark(attempt_id: int, stable_id: str, user=Depends(current_user),
+           conn: sqlite3.Connection = Depends(get_conn)):
+    exam_service.set_mark(conn, user, attempt_id, stable_id, False)
+    return {"ok": True}

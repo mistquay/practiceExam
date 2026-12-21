@@ -1,4 +1,4 @@
-// 题号导航：statusOf(i) 返回附加的 class（如 "current"、"done"、"is-right"、"is-wrong"）
+// 题号导航：statusOf(i) 返回附加的 class（如 "current"、"done"、"is-right"、"is-wrong"，可叠加 "marked"）
 // 状态同时写入可读名称，读屏用户不依赖颜色即可知道每题进度。
 // 增量复用按钮节点，避免每次切题或勾选选项都销毁重建 100~200 个 DOM 节点。
 import { h, mount } from "./dom.js";
@@ -11,7 +11,8 @@ function applyItemState(btn, i, statusClass) {
   const state = classes.map((c) => STATUS_TEXT[c]).find(Boolean);
   const nextClass = classes.length ? `nav-item ${classes.join(" ")}` : "nav-item";
   if (btn.className !== nextClass) btn.className = nextClass;
-  const nextLabel = `第 ${i + 1} 题${state ? `，${state}` : "，未作答"}`;
+  const marked = classes.includes("marked") ? "，已标记" : "";
+  const nextLabel = `第 ${i + 1} 题${state ? `，${state}` : "，未作答"}${marked}`;
   if (btn.getAttribute("aria-label") !== nextLabel) btn.setAttribute("aria-label", nextLabel);
   if (classes.includes("current")) {
     if (btn.getAttribute("aria-current") !== "step") btn.setAttribute("aria-current", "step");
