@@ -12,8 +12,16 @@ import { createCountdown, fmtRemaining } from "../components/countdown.js";
 import { toast, toastError } from "../components/toast.js";
 import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
+import { noteBox, reloadNotes } from "../components/question-note.js";
 
 const PAPER_TYPE_NAMES = { mock: "模拟考试", formal: "正式考试", makeup: "补考" };
+
+// 成绩页跟随滚动高亮当前题号；同一时刻只有一个成绩页，离开页面或重绘时断开
+let resultObserver = null;
+function stopResultNav() {
+  resultObserver?.disconnect();
+  resultObserver = null;
+}
 
 export async function render(view, { params }) {
   const attemptId = params.id;
@@ -27,7 +35,7 @@ export async function render(view, { params }) {
   }
   if (attempt.status !== "in_progress") {
     renderResult(view, attempt, attempt.questions || [], null);
-    return;
+    return stopResultNav;
   }
   return runPaper(view, attemptId, attempt);
 }
@@ -229,6 +237,7 @@ function runPaper(view, attemptId, attempt) {
     flushDraft();
     countdown.stop();
     detach();
+    stopResultNav();
   };
 }
 
@@ -292,8 +301,19 @@ function renderResult(view, data, questionsIn, localChoices) {
     pending > 0 ? h("div", { class: "alert alert-warning" }, data.exam_mode === "self_service" ? `待评分：${pending} 道简答题；客观题 ${res.objective_score} / ${res.objective_total} 分。` : `${pending} 道简答题待阅卷。`) : null
   );
 
+  reloadNotes();
   const reviewBox = h("section", { class: "card" });
   const navEl = h("div", { class: "question-nav" });
+  let current = 0;
+  let pickedAt = 0;
+  const scrim = h("div", { class: "scrim", onclick: () => toggleSheet(false) });
+  const fab = h("button", { type: "button", class: "btn btn-primary nav-fab", "aria-controls": "result-nav", "aria-expanded": "false",
+    onclick: () => toggleSheet(!side.classList.contains("open")) }, "题号");
+  function toggleSheet(open) {
+    side.classList.toggle("open", open);
+    scrim.classList.toggle("show", open);
+    fab.setAttribute("aria-expanded", String(open));
+  }
   const listEl = h("div");
   const filterBtn = h("button", { class: "btn btn-outline btn-sm" }, "只看错题");
   filterBtn.addEventListener("click", () => {
@@ -301,6 +321,9 @@ function renderResult(view, data, questionsIn, localChoices) {
     filterBtn.textContent = onlyWrong ? "显示全部" : "只看错题";
     drawList();
   });
+  // 桌面端吸顶侧栏；窄屏收成底部抽屉，由悬浮「题号」按钮开合
+  const side = h("aside", { class: "card practice-side result-side", id: "result-nav", "aria-label": "题号导航" },
+    h("div", { class: "row-between" }, h("h2", { class: "card-title" }, "题号"), filterBtn), navEl);
 
   function cardFor(q, i) {
     const it = itemOf.get(q.stable_id) || {};
@@ -314,7 +337,8 @@ function renderResult(view, data, questionsIn, localChoices) {
       h("div", null, h("strong", null, `${label}：`), `${it.earned ?? 0} / ${it.score ?? q.score ?? "—"} 分`),
       isLost(it.result) && keyOf.get(q.stable_id) ? revealKey(card, keyOf.get(q.stable_id)) : null,
       it.analysis ? trapDiffNode(it.analysis_diff) : null,
-      it.analysis ? h("div", null, h("strong", null, "解析："), it.analysis) : null
+      it.analysis ? h("div", null, h("strong", null, "解析："), it.analysis) : null,
+      noteBox(q.stable_id)
     );
     return card;
   }
@@ -343,15 +367,37 @@ function renderResult(view, data, questionsIn, localChoices) {
     const visible = cards.filter((_, i) => !onlyWrong || isLost(resultOf(questions[i])));
     mount(listEl, visible.length ? visible : empty("没有错题"));
     renderNav(navEl, questions.length, {
-      statusOf: (i) => {
-        const r = resultOf(questions[i]);
-        return r === "right" ? "is-right" : isLost(r) ? "is-wrong" : r === "pending" ? "done" : "";
-      },
+      statusOf,
       onPick: (i) => {
         const el = cards[i];
-        if (el.isConnected) scrollToEl(el);
+        if (!el.isConnected) return;
+        toggleSheet(false);
+        setCurrent(i);
+        pickedAt = performance.now();
+        scrollToEl(el);
       },
     });
+    // 视口 30%~40% 高度这条带内的题卡即「当前题」；点题号后的平滑滚动期间不跟随（页尾的题滚不到这条带）
+    stopResultNav();
+    resultObserver = new IntersectionObserver((entries) => {
+      if (performance.now() - pickedAt < 1200) return;
+      entries.forEach((e) => { if (e.isIntersecting) setCurrent(Number(e.target.dataset.index)); });
+    }, { rootMargin: "-30% 0px -60% 0px" });
+    visible.forEach((el) => resultObserver.observe(el));
+  }
+
+  function statusOf(i) {
+    const r = resultOf(questions[i]);
+    const s = r === "right" ? "is-right" : isLost(r) ? "is-wrong" : r === "pending" ? "done" : "";
+    return i === current ? `${s} current` : s;
+  }
+
+  function setCurrent(i) {
+    if (i === current) return;
+    const prev = current;
+    current = i;
+    updateNavItem(navEl, prev, statusOf(prev));
+    updateNavItem(navEl, i, statusOf(i));
   }
 
   mount(
@@ -359,18 +405,24 @@ function renderResult(view, data, questionsIn, localChoices) {
     summary,
     data.exam_mode === "self_service" ? reviewBox : null,
     h(
-      "section",
-      { class: "card" },
-      h("div", { class: "row-between" }, h("h2", { class: "card-title" }, "逐题结果"), filterBtn),
-      navEl,
-      listEl,
+      "div",
+      { class: "paper-layout result-layout" },
       h(
-        "div",
-        { class: "actions" },
-        h("a", { href: "#/history", class: "btn btn-outline" }, "考试记录"),
-        h("a", { href: "#/", class: "btn btn-primary" }, "返回选题")
-      )
-    )
+        "section",
+        { class: "card" },
+        h("h2", { class: "card-title" }, "逐题结果"),
+        listEl,
+        h(
+          "div",
+          { class: "actions" },
+          h("a", { href: "#/history", class: "btn btn-outline" }, "考试记录"),
+          h("a", { href: "#/", class: "btn btn-primary" }, "返回选题")
+        )
+      ),
+      side
+    ),
+    fab,
+    scrim
   );
   drawList();
   if (data.exam_mode === "self_service") renderSelfReview(reviewBox, data.attempt_id || data.id, async () => {

@@ -1,7 +1,7 @@
 """请求 DTO：extra="ignore" 明确丢弃客户端伪造的 score / elapsed / is_correct 等字段。"""
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StrictDto(BaseModel):
@@ -40,6 +40,10 @@ class PracticeSubmitIn(StrictDto):
     bank_id: int | None = None
     stable_id: str
     user_answer: str | None = ""
+
+
+class NoteIn(StrictDto):
+    content: str = Field(max_length=2000)
 
 
 class AuthorizationIn(StrictDto):

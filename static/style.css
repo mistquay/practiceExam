@@ -581,6 +581,11 @@ main:focus {
   contain-intrinsic-size: auto 220px;
 }
 
+/* 成绩页点题号要平滑滚到准确位置，估算高度会让落点偏移，这里不跳过渲染 */
+.result-layout .question-card {
+  content-visibility: visible;
+}
+
 @keyframes view-in {
   from {
     opacity: 0.4;
@@ -2669,6 +2674,60 @@ kbd {
   margin-bottom: 0.75rem;
 }
 
+/* 交卷后逐题结果：桌面端题号吸顶侧栏；窄屏收成底部抽屉，由悬浮「题号」按钮开合 */
+.paper-layout .result-side {
+  top: var(--sticky-top);
+  max-height: calc(100vh - var(--sticky-top) - 16px);
+}
+
+.result-side .row-between {
+  margin-bottom: 0.75rem;
+}
+
+.result-side .card-title {
+  margin-bottom: 0;
+}
+
+.result-side .nav-item.current {
+  box-shadow: 0 0 0 2px var(--nav);
+}
+
+.nav-fab {
+  display: none;
+}
+
+/* ---------- 题目笔记 ---------- */
+
+.q-note {
+  margin-top: 0.4rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--primary-line);
+}
+
+.q-note-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.q-note-head strong {
+  margin-right: auto;
+}
+
+.q-note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.q-note-form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.q-note-form .actions {
+  margin-top: 0;
+}
+
 /* ---------- 题号导航 ---------- */
 
 .question-nav {
@@ -2998,6 +3057,43 @@ kbd {
     position: static;
     order: -1;
     max-height: none;
+  }
+
+  .paper-layout .result-side {
+    position: fixed;
+    z-index: 91;
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 70vh;
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+    transform: translateY(105%);
+    visibility: hidden;
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.3s;
+  }
+
+  .paper-layout .result-side.open {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .paper-layout .result-side .question-nav {
+    max-height: none;
+  }
+
+  .nav-fab {
+    display: inline-flex;
+    position: fixed;
+    z-index: 89;
+    right: max(1rem, env(safe-area-inset-right, 0px));
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    border-radius: 999px;
+    box-shadow: var(--shadow-lg);
   }
 
   .kbd-hint {

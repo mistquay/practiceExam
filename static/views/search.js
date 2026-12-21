@@ -1,6 +1,7 @@
 // 搜题：按题干、选项或答案关键词查题目出处（所属题库 + 原始题库文件 / 工作表 / 行号）
 import { searchQuestions } from "../api/catalog.js";
 import { h, mount, errorBox } from "../components/dom.js";
+import { noteBox, reloadNotes } from "../components/question-note.js";
 
 const PAGE = 20;
 
@@ -20,6 +21,7 @@ export async function render(view, { query }) {
       h("form", { class: "search-form", onsubmit: (e) => { e.preventDefault(); clearTimeout(timer); offset = 0; load(); } },
         h("label", { class: "search" }, h("span", { class: "sr-only" }, "搜索题目"), h("span", { class: "icon" }), input))),
     body, pager);
+  reloadNotes();
   load();
 
   async function load() {
@@ -79,7 +81,8 @@ function card(item, words) {
         s.dir ? h("span", { class: "hint" }, `${s.dir} / `) : null,
         h("span", { class: "nm" }, s.file),
         [s.sheet && `工作表「${s.sheet}」`, s.seq && `题号 ${s.seq}`, s.row && `第 ${s.row} 行`].filter(Boolean)
-          .map((t) => h("span", { class: "hint" }, ` · ${t}`)))))));
+          .map((t) => h("span", { class: "hint" }, ` · ${t}`)))))),
+    noteBox(item.stable_id));
 }
 
 /** 关键词高亮：按大小写不敏感切分成文本节点 + <mark>，不拼 innerHTML */

@@ -9,6 +9,7 @@ import { renderQuestionCard, readChoice, lockCard, markCard, kindOf } from "../c
 import { renderNav, updateNavItem } from "../components/question-nav.js";
 import { toastError } from "../components/toast.js";
 import { trapDiffNode } from "../components/trap-diff.js";
+import { noteBox, reloadNotes } from "../components/question-note.js";
 import { wrongPracticePath } from "./wrong-book.js";
 
 const AUTO_NEXT_MS = 380;
@@ -60,6 +61,7 @@ export async function render(view, { query, navigate }) {
   }
 
   mount(view, loading("正在抽题…"));
+  reloadNotes();
   let questions;
   try {
     if (saved) {
@@ -220,6 +222,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
     if (analysis && diff) nodes.push(trapDiffNode(diff));
     if (analysis) nodes.push(h("div", null, h("strong", null, "解析："), analysis));
     if (basis) nodes.push(h("div", null, h("strong", null, "依据："), basis));
+    nodes.push(noteBox(question.stable_id));
     return nodes;
   }
 
