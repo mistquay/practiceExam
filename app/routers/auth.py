@@ -5,7 +5,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
-from app.services import registration
+from app.services import registration, registration_control
 
 from app.config import COOKIE_NAME, COOKIE_SECURE, SESSION_TTL_SECONDS
 from app.schemas import ChangePasswordIn, LoginIn
@@ -31,6 +31,13 @@ def captcha(request: Request, replace: str | None = None):
         'X-Captcha-ID': challenge_id, 'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
     })
+
+
+@router.get('/registration')
+def registration_status(response: Response, conn: sqlite3.Connection = Depends(get_conn)):
+    """注册页按此显示：accepting=能否注册，invite_required=是否要邀请码。"""
+    response.headers['Cache-Control'] = 'no-store'
+    return registration_control.public_status(conn)
 
 
 @router.post('/register', status_code=201)

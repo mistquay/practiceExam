@@ -239,3 +239,45 @@ def test_concurrent_registration_same_name_and_challenge(scenario, protection):
         # 同一挑战并发最多消费一次；其中一次会遇到已存在用户名。
         assert sorted(pool.map(attempt, [cid, cid])) == [400, 409]
     assert conn.execute("SELECT count(*) FROM users WHERE employee_no='new_user'").fetchone()[0] == 1
+
+
+def test_registration_control_modes_invites_and_limit(scenario, protection):
+    _, admin, user, conn, _ = scenario
+    paused = '系统当前负载较高，暂停新用户注册，请稍后再试'
+    status = lambda: user.get('/api/auth/registration').json()
+    assert status() == {'accepting': True, 'invite_required': False, 'message': None}
+    assert user.get('/api/admin/registration').status_code == 403
+    assert user.put('/api/admin/registration', json={'mode': 'closed'}).status_code == 403
+
+    assert admin.put('/api/admin/registration', json={'mode': 'invite'}).status_code == 200
+    assert status() == {'accepting': True, 'invite_required': True, 'message': None}
+    code = admin.post('/api/admin/registration/invites', json={'max_uses': 2}).json()['code']
+    revoked = admin.post('/api/admin/registration/invites', json={}).json()
+    assert admin.post(f"/api/admin/registration/invites/{revoked['id']}/revoke").status_code == 200
+    assert user.post('/api/auth/register', json=payload(challenge(user))).status_code == 400
+    assert user.post('/api/auth/register', json=payload(challenge(user), invite_code=revoked['code'])).status_code == 400
+    assert user.post('/api/auth/register', json=payload(challenge(user), invite_code=code.lower())).status_code == 201
+    assert user.post('/api/auth/register', json=payload(challenge(user), employee_no='second', invite_code=code)).status_code == 201
+    assert user.post('/api/auth/register', json=payload(challenge(user), employee_no='third', invite_code=code)).status_code == 400
+    view = admin.get('/api/admin/registration').json()
+    used = next(i for i in view['invites'] if i['code'] == code)
+    assert used['used_count'] == 2 and used['used_by'] == ['new_user', 'second']
+    assert next(i for i in view['invites'] if i['id'] == revoked['id'])['revoked_at']
+
+    _, now = protection
+    now[0] += 61
+    assert admin.put('/api/admin/registration', json={'mode': 'closed'}).status_code == 200
+    assert status() == {'accepting': False, 'invite_required': False, 'message': paused}
+    response = user.post('/api/auth/register', json=payload(challenge(user), employee_no='fourth'))
+    assert response.status_code == 503 and response.json()['detail'] == paused
+    created = admin.post('/api/admin/users', json={'employee_no': 'by_admin', 'name': '管理员建', 'password': 'SafePass123'})
+    assert created.status_code == 201, created.text
+
+    count = conn.execute('SELECT COUNT(*) FROM users WHERE deleted_at IS NULL').fetchone()[0]
+    assert admin.put('/api/admin/registration', json={'mode': 'open', 'max_users': count}).status_code == 200
+    assert status()['accepting'] is False
+    response = user.post('/api/auth/register', json=payload(challenge(user), employee_no='fifth'))
+    assert response.status_code == 503 and response.json()['detail'] == paused
+    assert admin.put('/api/admin/registration', json={'mode': 'open', 'max_users': count + 1}).status_code == 200
+    assert user.post('/api/auth/register', json=payload(challenge(user), employee_no='fifth')).status_code == 201
+    assert user.post('/api/auth/register', json=payload(challenge(user), employee_no='sixth')).status_code == 503

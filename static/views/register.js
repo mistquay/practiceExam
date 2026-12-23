@@ -1,8 +1,29 @@
 // 自助注册：验证码仅以服务器生成的 PNG 展示，答案不在客户端保存。
-import { post } from "../api/http.js";
-import { h, mount } from "../components/dom.js";
+// 先读注册状态：暂停时只显示提示；需要邀请码时多一个输入框。后端同样校验。
+import { get, post } from "../api/http.js";
+import { h, mount, loading, errorBox } from "../components/dom.js";
 
-export function render(view, { navigate }) {
+function paused(view, message) {
+  mount(view, h("section", { class: "card login-card" },
+    h("h1", { class: "card-title" }, "注册账号"),
+    h("p", { class: "alert", role: "status" }, message),
+    h("p", { class: "hint" }, "已有账号？", h("a", { href: "#/login" }, "返回登录"))));
+}
+
+export async function render(view, ctx) {
+  mount(view, loading());
+  let status;
+  try {
+    status = await get("/api/auth/registration");
+  } catch (err) {
+    mount(view, errorBox(err));
+    return;
+  }
+  if (!status.accepting) return paused(view, status.message);
+  return renderForm(view, ctx, status.invite_required);
+}
+
+function renderForm(view, { navigate }, inviteRequired) {
   let challengeId = "";
   let imageUrl = "";
   let disposed = false;
@@ -12,6 +33,8 @@ export function render(view, { navigate }) {
   const password = h("input", { class: "input", type: "password", name: "password", autocomplete: "new-password",
     required: true, minlength: 8, maxlength: 72, "aria-describedby": "password-help" });
   const confirm = h("input", { class: "input", type: "password", name: "confirm_password", autocomplete: "new-password", required: true });
+  const invite = inviteRequired ? h("input", { class: "input", name: "invite_code", autocomplete: "off",
+    required: true, maxlength: 32, "aria-describedby": "invite-help" }) : null;
   const code = h("input", { class: "input", name: "captcha", inputmode: "numeric", autocomplete: "off",
     required: true, pattern: "[0-9]{4}", maxlength: 4, "aria-describedby": "captcha-help" });
   const image = h("img", { alt: "四位数字验证码", width: 152, height: 52 });
@@ -70,10 +93,16 @@ export function render(view, { navigate }) {
     try {
       const result = await post("/api/auth/register", {
         employee_no: username.value, password: password.value, captcha_id: challengeId, captcha: code.value,
+        ...(invite ? { invite_code: invite.value } : {}),
       });
       password.value = confirm.value = "";
       if (!disposed) navigate(`/login?registered=1&username=${encodeURIComponent(result.employee_no)}`);
     } catch (err) {
+      if (err.status === 503) {
+        disposed = true;
+        if (imageUrl) URL.revokeObjectURL(imageUrl);
+        return paused(view, err.detail?.detail || err.message);
+      }
       if (!disposed) message.textContent = `${err.message}。请填写新的验证码后重试。`;
       busy = false;
       await refreshCode();
@@ -93,6 +122,8 @@ export function render(view, { navigate }) {
       h("label", { class: "field" }, h("span", null, "密码"), password),
       h("p", { class: "hint", id: "password-help" }, "至少8位，包含字母和数字，不含空格。"),
       h("label", { class: "field" }, h("span", null, "确认密码"), confirm),
+      invite && h("label", { class: "field" }, h("span", null, "邀请码"), invite),
+      invite && h("p", { class: "hint", id: "invite-help" }, "当前需凭邀请码注册，请向管理员索取。"),
       h("label", { class: "field" }, h("span", null, "图形验证码"), code),
       refresh, h("div", { id: "captcha-help" }, captchaMessage), message, submit),
     h("p", { class: "hint" }, "已有账号？", h("a", { href: "#/login" }, "返回登录"))));

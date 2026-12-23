@@ -184,6 +184,6 @@ def test_real_source_tags_and_disabled_specialty(scenario):
 def test_migration_roundtrip(scenario):
     db, _, _, conn, _ = scenario
     conn.close()
-    assert migrate.downgrade(db, '0003')==['0011', '0010', '0009', '0008', '0007', '0006', '0005', '0004']
-    assert migrate.upgrade(db)==['0004', '0005', '0006', '0007', '0008', '0009', '0010', '0011']
+    assert migrate.downgrade(db, '0003')==['0012', '0011', '0010', '0009', '0008', '0007', '0006', '0005', '0004']
+    assert migrate.upgrade(db)==['0004', '0005', '0006', '0007', '0008', '0009', '0010', '0011', '0012']
     assert all(r['checksum_ok'] for r in migrate.status(db))

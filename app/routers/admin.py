@@ -11,11 +11,12 @@ from pydantic import BaseModel
 
 from app.config import COOKIE_NAME
 from app.schemas import (
-    AuthorizationIn, BatchIn, BatchPatchIn, GradeIn, TemplatePatchIn, UserCreateIn, UserPatchIn,
+    AuthorizationIn, BatchIn, BatchPatchIn, GradeIn, InviteCreateIn, RegistrationSettingsIn, TemplatePatchIn,
+    UserCreateIn, UserPatchIn,
 )
 from app.services import admin as admin_service
 from app.services.auth import actor_of
-from app.services import bank_import, bank_package, audit
+from app.services import bank_import, bank_package, audit, registration_control
 from app.services.db import write_tx
 from app.services.errors import bad_request, not_found
 from .deps import admin_user, get_conn
@@ -267,3 +268,24 @@ def list_audit(
     conn: sqlite3.Connection = Depends(get_conn),
 ):
     return admin_service.list_audit(conn, limit, offset=offset, q=q, action=action)
+
+
+@router.get("/registration")
+def registration_settings(admin=Depends(admin_user), conn: sqlite3.Connection = Depends(get_conn)):
+    return registration_control.admin_view(conn)
+
+
+@router.put("/registration")
+def update_registration_settings(body: RegistrationSettingsIn, admin=Depends(admin_user),
+                                 conn: sqlite3.Connection = Depends(get_conn)):
+    return registration_control.update_settings(conn, actor_of(admin), body.mode, body.max_users)
+
+
+@router.post("/registration/invites", status_code=201)
+def create_invite(body: InviteCreateIn, admin=Depends(admin_user), conn: sqlite3.Connection = Depends(get_conn)):
+    return registration_control.create_invite(conn, actor_of(admin), body.max_uses, body.note)
+
+
+@router.post("/registration/invites/{invite_id}/revoke")
+def revoke_invite(invite_id: int, admin=Depends(admin_user), conn: sqlite3.Connection = Depends(get_conn)):
+    return registration_control.revoke_invite(conn, actor_of(admin), invite_id)

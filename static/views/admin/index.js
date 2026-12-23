@@ -3,6 +3,7 @@ import { h, mount } from "../../components/dom.js";
 
 const TABS = [
   { key: "users", title: "用户", load: () => import("./users.js") },
+  { key: "registration", title: "注册设置", load: () => import("./registration.js") },
   { key: "banks", title: "题库管理", load: () => import("./banks.js") },
   { key: "templates", title: "试卷模板", load: () => import("./templates.js") },
   { key: "batches", title: "场次与成绩导出", load: () => import("./batches.js") },

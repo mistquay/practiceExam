@@ -29,6 +29,9 @@ const ACTION_LABELS = {
   "self_test.start": "开始模拟考试",
   "self_test.rate": "简答题自评",
   "grading.manual": "人工阅卷",
+  "registration.settings": "修改注册设置",
+  "registration.invite_create": "生成邀请码",
+  "registration.invite_revoke": "作废邀请码",
 };
 
 function labelOf(action) {

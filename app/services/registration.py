@@ -15,7 +15,7 @@ from collections import deque
 
 from fastapi import HTTPException
 
-from app.services import audit
+from app.services import audit, registration_control
 from app.services.auth import hash_password
 from app.services.db import write_tx
 from app.services.errors import bad_request, conflict
@@ -164,8 +164,8 @@ def register(conn: sqlite3.Connection, ip: str, data):
         raise bad_request('请填写图形验证码，并在失败后换一张')
     supplied = answer.strip() if isinstance(answer, str) and len(answer) <= 32 else ''
     guard.consume(ip, cid, supplied if re.fullmatch(r'[0-9]{4}', supplied) else '')
-    if set(data) - {'employee_no', 'password', 'captcha_id', 'captcha'}:
-        raise bad_request('注册仅接受用户名、密码和验证码，不可设置角色等属性')
+    if set(data) - {'employee_no', 'password', 'captcha_id', 'captcha', 'invite_code'}:
+        raise bad_request('注册仅接受用户名、密码、验证码和邀请码，不可设置角色等属性')
     username, password = data.get('employee_no'), data.get('password')
     if not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{2,31}', username):
         raise bad_request('用户名须为3–32位字母、数字、下划线或短横线，以字母或数字开头，不能含空格')
@@ -181,11 +181,12 @@ def register(conn: sqlite3.Connection, ip: str, data):
     hashed = hash_password(password)
     with write_tx(conn):
         # BEGIN IMMEDIATE 序列化检查与插入，保留所有导入账号（含大小写变体）。
+        invite_id = registration_control.check_and_consume(conn, data.get('invite_code'))
         if conn.execute('SELECT 1 FROM users WHERE employee_no = ? COLLATE NOCASE', (username,)).fetchone():
             raise conflict('用户名已存在，请换一个用户名')
         cur = conn.execute(
-            "INSERT INTO users (employee_no,name,password_hash,role,active,must_change_password,created_at) "
-            "VALUES (?,?,?,'examinee',1,0,?)", (username, username, hashed, now_iso()))
+            "INSERT INTO users (employee_no,name,password_hash,role,active,must_change_password,created_at,invite_code_id) "
+            "VALUES (?,?,?,'examinee',1,0,?,?)", (username, username, hashed, now_iso(), invite_id))
         audit.log(conn, username, 'user.register', f'users:{cur.lastrowid}',
                   after={'employee_no': username, 'role': 'examinee', 'active': True})
     return {'ok': True, 'employee_no': username, 'message': '注册成功，请使用新账号登录'}

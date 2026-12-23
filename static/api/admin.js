@@ -1,5 +1,5 @@
 // 管理员接口
-import { request, get, post, patch, del, listOf, download } from "./http.js";
+import { request, get, post, put, patch, del, listOf, download } from "./http.js";
 
 // 用户
 export function importUsers(file) {
@@ -20,6 +20,12 @@ export const restoreUser = (userId) => post(`/api/admin/users/${userId}/restore`
 export const getUserDetail = (userId) => get(`/api/admin/users/${userId}/detail`);
 export const revokeUserSessions = (userId) => post(`/api/admin/users/${userId}/revoke-sessions`);
 export const exportUsers = (params) => download("/api/admin/users/export", params, "用户列表.csv");
+
+// 注册设置与邀请码
+export const getRegistration = () => get("/api/admin/registration");
+export const updateRegistration = (payload) => put("/api/admin/registration", payload);
+export const createInvite = (payload) => post("/api/admin/registration/invites", payload);
+export const revokeInvite = (inviteId) => post(`/api/admin/registration/invites/${inviteId}/revoke`);
 
 // 操作审计
 export const listAudit = (params) => get("/api/admin/audit", params);

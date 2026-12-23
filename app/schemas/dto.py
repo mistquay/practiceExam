@@ -1,6 +1,8 @@
 """请求 DTO：extra="ignore" 明确丢弃客户端伪造的 score / elapsed / is_correct 等字段。"""
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -63,6 +65,16 @@ class UserCreateIn(StrictDto):
     team: str | None = ""
     role: str = "examinee"
     password: str | None = None
+
+
+class RegistrationSettingsIn(StrictDto):
+    mode: Literal["open", "invite", "closed"]
+    max_users: int | None = Field(None, ge=1)
+
+
+class InviteCreateIn(StrictDto):
+    max_uses: int = Field(1, ge=1)
+    note: str = Field("", max_length=100)
 
 
 class UserPatchIn(StrictDto):
