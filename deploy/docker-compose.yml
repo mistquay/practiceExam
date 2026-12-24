@@ -33,6 +33,10 @@ services:
       # 走 HTTPS 反向代理时设为 1，Cookie 才会带 Secure 标记
       EXAM_COOKIE_SECURE: ${EXAM_COOKIE_SECURE:-0}
       EXAM_SESSION_TTL: ${EXAM_SESSION_TTL:-43200}
+      # 前面有反代（Caddy / cloudflared）且端口只绑 127.0.0.1 时，填容器看到的反代来源地址
+      # （docker 网桥网关，如 172.20.0.1），注册限流才按真实客户端 IP 计数；只写这个地址，不要写 *。
+      # 端口直接对外开放时保持默认 127.0.0.1，否则客户端可以伪造 X-Forwarded-For。
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
 
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)"]

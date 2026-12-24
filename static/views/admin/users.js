@@ -413,7 +413,7 @@ export async function render(view) {
                   ],
                   sessions
                 )
-              : h("p", { class: "hint" }, "当前没有在线会话")
+              : h("p", { class: "hint" }, "当前没有未过期的会话")
           )
         );
       } catch (err) {
@@ -488,7 +488,7 @@ export async function render(view) {
       nodes.push(h("span", { class: "badge badge-ok" }, "正常"));
     }
     if (!u.deleted_at && u.active !== false && u.active_sessions > 0) {
-      nodes.push(h("span", { class: "badge badge-online", title: `${u.active_sessions} 个活跃会话` }, `在线 ${u.active_sessions}`));
+      nodes.push(h("span", { class: "badge badge-online", title: `${u.active_sessions} 个未过期的登录会话` }, `会话 ${u.active_sessions}`));
     }
     if (!u.deleted_at && u.must_change_password) {
       nodes.push(h("span", { class: "badge badge-warn", title: "尚未使用个人密码" }, "待改密"));

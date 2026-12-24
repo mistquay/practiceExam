@@ -4,7 +4,7 @@ import * as authApi from "./api/auth.js";
 import { loadSession, revalidateSession, clearSession, getUser, sessionAgeMs } from "./state/session.js";
 import { canAccess } from "./route-access.js";
 import { resetSelection } from "./state/selection.js";
-import { clearAllDrafts } from "./state/exam-draft.js";
+import { clearAllDrafts, claimDrafts } from "./state/exam-draft.js";
 import { loadProfile, clearProfile, onProfileChange, profileLabel } from "./state/profile.js";
 import { clearCache } from "./state/cache.js";
 import { h, mount, errorBox, loading } from "./components/dom.js";
@@ -116,9 +116,9 @@ async function ensureSession() {
   try {
     const user = await loadSession();
     if (!user) return false;
+    claimDrafts(user.id);
     if (previousUser && (previousUser.id !== user.id || previousUser.role !== user.role)) {
       resetSelection();
-      clearAllDrafts();
       clearProfile();
       clearCache();
     }
@@ -240,6 +240,7 @@ function navToggle() {
 }
 
 async function logout() {
+  clearAllDrafts();
   resetLocalState();
   try {
     await authApi.logout();
@@ -260,7 +261,6 @@ function resetLocalState() {
   mount(userEl);
   syncPasswordBanner();
   resetSelection();
-  clearAllDrafts();
   clearProfile();
   clearCache();
   sessionReady = false;
@@ -289,7 +289,6 @@ async function render() {
     mount(navEl);
     mount(userEl);
     resetSelection();
-    clearAllDrafts();
     clearProfile();
     clearCache();
     sessionReady = false;
@@ -312,8 +311,8 @@ async function render() {
       .then((user) => {
         if (!user || !prev) return;
         if (user.id !== prev.id || user.role !== prev.role) {
+          claimDrafts(user.id);
           resetSelection();
-          clearAllDrafts();
           clearProfile();
           clearCache();
           chromeUserKey = "";

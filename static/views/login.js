@@ -51,5 +51,6 @@ export function render(view, { query, navigate, onLogin }) {
       h("p", { class: "hint" }, "忘记密码请联系管理员重置。")
     )
   );
-  employeeNo.focus();
+  // 注册后跳来时用户名已填好，直接聚焦密码
+  (employeeNo.value ? password : employeeNo).focus();
 }

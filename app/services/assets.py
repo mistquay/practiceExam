@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import mimetypes
+import posixpath
+import re
 from pathlib import Path
 
 from app.config import STATIC_DIR
@@ -45,11 +47,30 @@ def compute_build_id(static_dir: Path = STATIC_DIR) -> str:
     return digest.hexdigest()[:12]
 
 
+_STATIC_IMPORT = re.compile(r'^import\s[^;]*?from\s+["\'](\.{1,2}/[^"\']+)["\']', re.M)
+
+
+def entry_modules(static_dir: Path = STATIC_DIR, entry: str = "app.js") -> list[str]:
+    """入口 app.js 的全部静态 import（递归，不含动态 import()），相对 static/ 的路径，按发现顺序。"""
+    seen, queue = [], [entry]
+    while queue:
+        rel = queue.pop(0)
+        if rel in seen:
+            continue
+        seen.append(rel)
+        text = (static_dir / rel).read_text(encoding="utf-8")
+        base = posixpath.dirname(rel)
+        queue += [posixpath.normpath(posixpath.join(base, m)) for m in _STATIC_IMPORT.findall(text)]
+    return seen[1:]
+
+
 def render_index_html(build_id: str, static_dir: Path = STATIC_DIR) -> bytes:
     raw = (static_dir / "index.html").read_text(encoding="utf-8")
     prefix = f"/static/v/{build_id}/"
     html = raw.replace('"/static/', f'"{prefix}').replace("'/static/", f"'{prefix}")
-    boot_script = f'<script>window.__APP_BUILD__="{build_id}";</script>\n  </head>'
+    # 原生 ESM 逐层 import 要多次往返；首屏就要的模块一次性预加载，把请求链压平（冷加载、发版后更明显）
+    preload = "".join(f'<link rel="modulepreload" href="{prefix}{m}" />\n    ' for m in entry_modules(static_dir))
+    boot_script = f'{preload}<script>window.__APP_BUILD__="{build_id}";</script>\n  </head>'
     if "</head>" in html:
         html = html.replace("</head>", boot_script, 1)
     return html.encode("utf-8")

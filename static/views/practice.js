@@ -13,8 +13,9 @@ import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
 import { wrongPracticePath } from "./wrong-book.js";
+import { paintKey } from "./self-test-review.js";
 
-const AUTO_NEXT_MS = 380;
+const AUTO_NEXT_MS = 1000;
 const PLACEHOLDERS = new Set(["\\", "/", "-", "—", "无"]);
 
 function normAnswer(raw) {
@@ -24,6 +25,12 @@ function normAnswer(raw) {
 }
 
 /** 练习端本地即时预判（口径与 app/rules/scoring.py 一致），后端仍异步落库并对账。 */
+/** 客观题判分后在选项上标出正确答案（绿）和选错的选项（红），样式与交卷回看一致 */
+function paintOutcome(card, outcome) {
+  const key = typeof outcome.is_correct === "boolean" ? normAnswer(outcome.correct_answer ?? outcome.answer) : "";
+  if (key) paintKey(card, key);
+}
+
 function localOutcome(question, choice) {
   const kind = kindOf(question);
   if (kind === "text") {
@@ -154,8 +161,10 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
       results: Object.fromEntries(questions.map((q, i) => [q.stable_id, results[i]])) });
   }
 
+  const lastKeyEl = h("kbd", null, "D");
+  const pickHint = h("span", null, h("kbd", null, "A"), "–", lastKeyEl, " 选择");
   const kbdHint = h("div", { class: "kbd-hint", "aria-hidden": "true" },
-    h("span", null, h("kbd", null, "A"), "–", h("kbd", null, "D"), " 选择"),
+    pickHint,
     h("span", null, h("kbd", null, "Enter"), " 提交 / 下一题"),
     h("span", null, h("kbd", null, "←"), " ", h("kbd", null, "→"), " 切换"));
   mount(
@@ -254,6 +263,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
     card.addEventListener("change", () => { choices[question.stable_id] = readChoice(card); persist(); });
     if (r) {
       markCard(card, r.outcome.is_correct === true ? "right" : r.outcome.is_correct === false ? "wrong" : null);
+      paintOutcome(card, r.outcome);
     }
     const feedback = card.querySelector(".question-feedback");
     feedback.tabIndex = -1;
@@ -268,6 +278,10 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
     const s = stats();
     progressEl.textContent = `第 ${index + 1} / ${questions.length} 题 · 已答 ${s.done} · 答对 ${s.right} / ${s.graded}`;
     renderNav(navEl, questions.length, { statusOf: navStatus, onPick: go });
+    // 键盘提示按本题选项数显示（A–B / A–E…），简答题不显示
+    const optionCount = card.querySelectorAll(".q-option").length;
+    pickHint.hidden = !optionCount;
+    lastKeyEl.textContent = String.fromCharCode(64 + Math.max(optionCount, 1));
 
     prevBtn.disabled = index === 0;
     nextBtn.textContent = index === questions.length - 1 ? "完成" : "下一题";
@@ -337,6 +351,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
       choices[question.stable_id] = choice;
       lockCard(card);
       markCard(card, optimistic.is_correct === true ? "right" : optimistic.is_correct === false ? "wrong" : null);
+      paintOutcome(card, optimistic);
       const feedback = card.querySelector(".question-feedback");
       feedback.tabIndex = -1;
       mount(feedback, feedbackNodes(question, optimistic, choice));

@@ -2,8 +2,8 @@ import { get, post } from "../api/http.js";
 import { h, mount, loading, errorBox } from "../components/dom.js";
 import { toastError } from "../components/toast.js";
 
-// 交卷后答错的客观题：正确选项标绿、选错的选项标红，返回「正确答案：X」行
-export function revealKey(card, key) {
+// 客观题判分后：正确选项标绿、选错的选项标红，返回正确选项的显示文字（判断题为「正确 / 错误」）
+export function paintKey(card, key) {
   const picked = [];
   card.querySelectorAll(".q-option").forEach((opt) => {
     const input = opt.querySelector("input");
@@ -12,6 +12,12 @@ export function revealKey(card, key) {
       picked.push(card.dataset.kind === "judge" ? opt.querySelector(".q-option-text").textContent : input.value);
     } else if (input.checked) opt.classList.add("is-miss");
   });
+  return picked;
+}
+
+// 交卷后答错的客观题：标注选项，返回「正确答案：X」行
+export function revealKey(card, key) {
+  const picked = paintKey(card, key);
   return h("div", { class: "key-line" }, h("strong", null, "正确答案："), picked.join("、") || key);
 }
 

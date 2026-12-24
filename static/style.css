@@ -52,6 +52,7 @@
   --bad-ink: #a32323;
   --bad-soft: #fdecec;
   --bad-border: #f5c0c0;
+  --on-bad: #fff;
   --warn: #c2560c;
   --warn-ink: #9a430a;
   --warn-soft: #fff0e3;
@@ -700,12 +701,12 @@ main:focus {
 
 .btn-danger {
   background: var(--bad);
-  color: #fff;
+  color: var(--on-bad);
 }
 
 .btn-danger:hover:not(:disabled) {
   background: var(--bad-ink);
-  color: #fff;
+  color: var(--on-bad);
 }
 
 .btn-sm {
@@ -1310,6 +1311,20 @@ input[type="file"].input::file-selector-button:hover {
   max-width: 420px;
   min-width: 220px;
   font-family: var(--font-ui);
+}
+
+.card-count {
+  font-weight: 500;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+/* 错题本：题干下方的题型 / 次数一行只在窄屏显示（宽屏有独立列） */
+.wrong-meta {
+  display: none;
+  margin-top: 0.3rem;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 
 /* 管理子标签：分段胶囊 */
@@ -2696,6 +2711,10 @@ kbd {
   display: none;
 }
 
+.nav-sum {
+  margin: -0.35rem 0 0.75rem;
+}
+
 /* ---------- 题目笔记 ---------- */
 
 .q-note {
@@ -3126,7 +3145,7 @@ kbd {
     max-height: none;
   }
 
-  .paper-layout .result-side {
+  .paper-layout .nav-sheet {
     position: fixed;
     z-index: 91;
     top: auto;
@@ -3143,13 +3162,13 @@ kbd {
     transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.3s;
   }
 
-  .paper-layout .result-side.open {
+  .paper-layout .nav-sheet.open {
     transform: none;
     visibility: visible;
     transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
-  .paper-layout .result-side .question-nav {
+  .paper-layout .nav-sheet .question-nav {
     max-height: none;
   }
 
@@ -3169,6 +3188,16 @@ kbd {
 
   .home-side {
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .chip-dir .t {
+    display: none;
+  }
+
+  .chip-dir {
+    padding-right: 6px;
   }
 }
 
@@ -3352,6 +3381,32 @@ kbd {
     width: auto;
   }
 
+  /* 文件名列拿走剩余宽度，进度和操作列按内容收紧（进度条隐藏后不再保留进度条的最小宽度） */
+  .otable .prog {
+    display: block;
+  }
+
+  .otable-home td:first-child {
+    width: 100%;
+  }
+
+  .otable-home td:not(:first-child) {
+    white-space: nowrap;
+  }
+
+  .wrong-list th:nth-child(n + 2):nth-child(-n + 5),
+  .wrong-list td:nth-child(n + 2):nth-child(-n + 5) {
+    display: none;
+  }
+
+  .wrong-list .cell-stem {
+    min-width: 0;
+  }
+
+  .wrong-list .wrong-meta {
+    display: block;
+  }
+
   .chip-dir .t {
     display: none;
   }
@@ -3447,6 +3502,7 @@ kbd {
     --bad-ink: #ffaaaa;
     --bad-soft: #3a1a1e;
     --bad-border: #6e2a30;
+    --on-bad: #2a0d10;
     --warn: #f39a5a;
     --warn-ink: #ffc28f;
     --warn-soft: #3a2416;

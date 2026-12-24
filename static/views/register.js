@@ -59,7 +59,7 @@ function renderForm(view, { navigate }, inviteRequired) {
       });
       if (!response.ok) {
         const retry = response.headers.get("Retry-After");
-        throw new Error(response.status === 429 ? `换码太频繁，请${retry || "稍后"}秒后重试。` : "验证码加载失败，请点击换一张重试。");
+        throw new Error(response.status === 429 ? `当前注册人数较多，请${retry ? ` ${retry} 秒后` : "稍后"}再试。` : "验证码加载失败，请点击换一张重试。");
       }
       const blob = await response.blob();
       if (disposed) return;

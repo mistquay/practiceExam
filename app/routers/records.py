@@ -13,8 +13,7 @@ router = APIRouter(prefix="/api/records", tags=["records"])
 @router.get("/wrong")
 def list_wrong(bank_id: int | None = None, user=Depends(current_user),
                conn: sqlite3.Connection = Depends(get_conn)):
-    items = record_service.list_wrong(conn, user, bank_id)
-    return {"items": items, "wrong": items}
+    return {"items": record_service.list_wrong(conn, user, bank_id)}
 
 
 @router.delete("/wrong")

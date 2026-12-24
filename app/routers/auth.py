@@ -18,7 +18,8 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def registration_ip(request: Request) -> str:
-    # 只使用 ASGI 的对端地址；不自行信任 X-Forwarded-For。
+    # 只使用 ASGI 的对端地址，代码里不读 X-Forwarded-For。经反代部署时，由 uvicorn 的 --forwarded-allow-ips
+    # 只信任反代地址，把对端地址换成真实客户端 IP（见 deploy/docker-compose.yml 的 FORWARDED_ALLOW_IPS）。
     return request.client.host if request.client else 'unknown'
 
 

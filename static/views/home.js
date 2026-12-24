@@ -409,9 +409,9 @@ export async function render(view, { navigate, query }) {
     draw();
     return h("section", { class: "card", "aria-labelledby": "outline-title" },
       h("div", { class: "row-between" }, h("h2", { class: "card-title", id: "outline-title" }, "我的考试范围"), seg),
-      h("div", { class: "table-scroll" }, h("table", { class: "otable" },
+      h("div", { class: "table-scroll" }, h("table", { class: "otable otable-home" },
         h("thead", null, h("tr", null, h("th", null, "题库文件"), h("th", { class: "hide-s" }, "分类"),
-          h("th", { class: "r" }, "题数"), h("th", { class: "col-prog" }, "进度"),
+          h("th", { class: "r hide-s" }, "题数"), h("th", { class: "col-prog" }, "进度"),
           h("th", { class: "r hide-s" }, "正确率"), h("th", { class: "r" }, h("span", { class: "sr-only" }, "操作")))),
         outlineBody)));
   }
@@ -433,7 +433,7 @@ export async function render(view, { navigate, query }) {
       h("td", null, r.code ? h("span", { class: "num code" }, r.code) : null, " ", h("span", { class: "nm" }, r.name), " ",
         st === "weak" ? h("span", { class: "tag weak" }, "需加强") : st === "done" ? h("span", { class: "tag done" }, "已掌握") : null),
       h("td", { class: "hide-s" }, h("span", { class: "tag" }, r.category)),
-      h("td", { class: "r num" }, r.n),
+      h("td", { class: "r num hide-s" }, r.n),
       h("td", null, h("div", { class: "prog" }, h("div", { class: `bar ${st}` }, h("i", { style: `width:${pct}%` })),
         h("span", { class: "num" }, `${r.practiced}/${r.n}`))),
       h("td", { class: "r num hide-s" }, r.practiced ? `${r.accuracy}%` : "—"),

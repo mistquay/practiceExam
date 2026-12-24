@@ -102,7 +102,7 @@ class RegistrationGuard:
             self._clean(self.clock())
 
     def _limited(self, retry=60):
-        raise HTTPException(429, '操作较频繁，请稍后重试', headers={
+        raise HTTPException(429, '当前注册人数较多，请稍后再试', headers={
             'Retry-After': str(max(1, math.ceil(retry))), 'Cache-Control': 'no-store'})
 
     def rate(self, ip, action):

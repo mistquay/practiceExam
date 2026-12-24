@@ -19,6 +19,8 @@ export function wrongPracticePath(bank) {
 export async function render(view, { navigate }) {
   const { bankId } = getSelection();
   const body = h("div");
+  const countEl = h("span", { class: "card-count" });
+  let rows = [];
   const practiceBtn = h("button", { class: "btn btn-primary btn-sm" }, "练习错题");
   const clearBtn = h("button", { class: "btn btn-danger btn-sm" }, "清空错题本");
 
@@ -58,42 +60,54 @@ export async function render(view, { navigate }) {
     h(
       "section",
       { class: "card" },
-      h("div", { class: "row-between" }, h("h1", { class: "card-title" }, "错题本"), h("div", { class: "actions" }, practiceBtn, clearBtn)),
+      h("div", { class: "row-between" }, h("h1", { class: "card-title" }, "错题本", countEl), h("div", { class: "actions" }, practiceBtn, clearBtn)),
       body
     )
   );
 
-  async function remove(row) {
+  // 移除后只在本地删掉这一行，不重新拉整张表，滚动位置不变
+  async function remove(row, btn) {
     if (!(await confirmDialog({ title: "移出错题本", confirmText: "移出", message: "确定把这道题移出错题本吗？答题记录、笔记不受影响，以后再答错会重新进入错题本。" }))) return;
     try {
       await removeWrong(row.stable_id);
       toast("已移出错题本", "success");
-      load();
+      rows = rows.filter((r) => r !== row);
+      if (rows.length) btn.closest("tr").remove();
+      draw();
     } catch (err) {
       toastError(err);
     }
   }
 
+  function draw() {
+    countEl.textContent = rows.length ? ` · ${rows.length} 题` : "";
+    if (rows.length && body.querySelector("tbody")) return;
+    const streak = (r) => `${r.correct_streak ?? 0}/${r.master_streak ?? 3}`;
+    mount(
+      body,
+      rows.length ? h("p", { class: "hint" }, `答错或未作答进入错题本；连续答对 ${rows[0].master_streak} 次自动移出，中间答错一次重新计数；也可点「移除」手动移出。`) : null,
+      h("div", { class: "wrong-list" }, dataTable(
+        [
+          // 窄屏只留题干和「移除」两列，题型、次数等收进题干下方一行
+          { title: "题干", render: (r) => [h("div", { class: "cell-stem" }, r.stem || r.stable_id),
+            h("div", { class: "wrong-meta" }, `${r.qtype || ""} · 错 ${r.wrong_count} 次 · 连对 ${streak(r)}`)] },
+          { title: "题型", key: "qtype" },
+          { title: "错误次数", key: "wrong_count" },
+          { title: "最近答错", render: (r) => fmtDateTime(r.last_wrong_at) },
+          { title: "连续答对", render: streak },
+          { title: "操作", render: (r) => h("button", { class: "btn btn-ghost btn-sm", onclick: (e) => remove(r, e.currentTarget) }, "移除") },
+        ],
+        rows,
+        "错题本为空"
+      ))
+    );
+  }
+
   async function load() {
     mount(body, loading());
     try {
-      const rows = listOf(await listWrong(bankId));
-      mount(
-        body,
-        rows.length ? h("p", { class: "hint" }, `答错或未作答进入错题本；连续答对 ${rows[0].master_streak} 次自动移出，中间答错一次重新计数；也可点「移除」手动移出。`) : null,
-        dataTable(
-          [
-            { title: "题干", render: (r) => h("div", { class: "cell-stem" }, r.stem || r.stable_id) },
-            { title: "题型", key: "qtype" },
-            { title: "错误次数", key: "wrong_count" },
-            { title: "最近答错", render: (r) => fmtDateTime(r.last_wrong_at) },
-            { title: "连续答对", render: (r) => `${r.correct_streak ?? 0}/${r.master_streak ?? 3}` },
-            { title: "操作", render: (r) => h("button", { class: "btn btn-ghost btn-sm", onclick: () => remove(r) }, "移除") },
-          ],
-          rows,
-          "错题本为空"
-        )
-      );
+      rows = listOf(await listWrong(bankId));
+      draw();
     } catch (err) {
       mount(body, errorBox(err));
     }

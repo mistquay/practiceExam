@@ -55,8 +55,13 @@ function runPaper(view, attemptId, attempt) {
   const countEl = h("span", { class: "hint" });
   const submitBtn = h("button", { class: "btn btn-primary", onclick: () => submit(false) }, "交卷");
   const navEl = h("div", { class: "question-nav" });
+  const sheetSumEl = h("p", { class: "hint nav-sum" });
   const statusEl = h("div");
   const paperEl = h("div");
+  // 桌面端答题卡吸顶侧栏；窄屏收成底部抽屉，由悬浮「题号」按钮开合（与成绩页同一套）
+  const side = h("aside", { class: "card practice-side nav-sheet", id: "exam-nav", "aria-label": "答题卡" },
+    h("h2", { class: "card-title" }, "答题卡"), sheetSumEl, navEl);
+  const { fab, scrim, toggleSheet } = navSheet(side, "exam-nav");
 
   const cards = questions.map((q, i) =>
     renderQuestionCard(q, i, {
@@ -77,10 +82,9 @@ function runPaper(view, attemptId, attempt) {
     ),
     attempt.lifesaver_rule ? h("div", { class: "alert alert-warning" }, "本场启用保命题规则：标有「保命题」的题答错或未作答，整卷记 0 分。") : null,
     statusEl,
-    h("div", { class: "paper-layout" },
-      paperEl,
-      h("aside", { class: "card practice-side", "aria-label": "答题卡" },
-        h("h2", { class: "card-title" }, "答题卡"), navEl))
+    h("div", { class: "paper-layout" }, paperEl, side),
+    fab,
+    scrim
   );
   const markBtns = cards.map((card, i) => {
     const btn = h("button", { type: "button", class: "q-mark", onclick: () => toggleMark(i) });
@@ -115,7 +119,7 @@ function runPaper(view, attemptId, attempt) {
     const has = !!next;
     if (had !== has) {
       filled += has ? 1 : -1;
-      countEl.textContent = `已作答 ${filled} / ${questions.length}`;
+      refreshCounts();
       updateNavItem(navEl, i, statusOf(i));
     }
     scheduleDraft();
@@ -136,6 +140,7 @@ function runPaper(view, attemptId, attempt) {
       else marked.delete(sid);
       paintMark(markBtns[i], on);
       updateNavItem(navEl, i, statusOf(i));
+      refreshCounts();
     } catch (err) {
       toastError(err);
     } finally {
@@ -147,12 +152,19 @@ function runPaper(view, attemptId, attempt) {
     return filled;
   }
 
-  function refreshNav() {
+  function refreshCounts() {
     countEl.textContent = `已作答 ${filled} / ${questions.length}`;
+    sheetSumEl.textContent = `已答 ${filled} · 未答 ${questions.length - filled}${marked.size ? ` · 标记 ${marked.size}` : ""}`;
+  }
+
+  function refreshNav() {
+    refreshCounts();
     renderNav(navEl, questions.length, {
       statusOf,
       onPick: (i) => {
-        scrollToEl(cards[i]);
+        toggleSheet(false);
+        // 题卡开了 content-visibility: auto，平滑滚动途中题卡逐个渲染、高度变化会停不准，这里直接跳到目标题
+        cards[i].scrollIntoView({ behavior: "instant", block: "start" });
         cards[i].querySelector("input, textarea")?.focus({ preventScroll: true });
       },
     });
@@ -270,6 +282,19 @@ function runPaper(view, attemptId, attempt) {
   };
 }
 
+/** 窄屏题号抽屉：悬浮「题号」按钮 + 遮罩，开合 side（桌面端按钮和遮罩由样式隐藏） */
+function navSheet(side, id) {
+  const scrim = h("div", { class: "scrim", onclick: () => toggleSheet(false) });
+  const fab = h("button", { type: "button", class: "btn btn-primary nav-fab", "aria-controls": id, "aria-expanded": "false",
+    onclick: () => toggleSheet(!side.classList.contains("open")) }, "题号");
+  function toggleSheet(open) {
+    side.classList.toggle("open", open);
+    scrim.classList.toggle("show", open);
+    fab.setAttribute("aria-expanded", String(open));
+  }
+  return { fab, scrim, toggleSheet };
+}
+
 function paintMark(btn, on) {
   btn.classList.toggle("on", on);
   btn.setAttribute("aria-pressed", String(on));
@@ -344,14 +369,6 @@ function renderResult(view, data, questionsIn, localChoices) {
   const navEl = h("div", { class: "question-nav" });
   let current = 0;
   let pickedAt = 0;
-  const scrim = h("div", { class: "scrim", onclick: () => toggleSheet(false) });
-  const fab = h("button", { type: "button", class: "btn btn-primary nav-fab", "aria-controls": "result-nav", "aria-expanded": "false",
-    onclick: () => toggleSheet(!side.classList.contains("open")) }, "题号");
-  function toggleSheet(open) {
-    side.classList.toggle("open", open);
-    scrim.classList.toggle("show", open);
-    fab.setAttribute("aria-expanded", String(open));
-  }
   const listEl = h("div");
   const FILTER_TEXT = { wrong: "只看错题", marked: "只看标记" };
   const filterBtns = Object.entries(FILTER_TEXT).map(([mode, text]) =>
@@ -368,8 +385,9 @@ function renderResult(view, data, questionsIn, localChoices) {
   }
   const shown = (q) => filter === "all" || (filter === "wrong" ? isLost(resultOf(q)) : marked.has(q.stable_id));
   // 桌面端吸顶侧栏；窄屏收成底部抽屉，由悬浮「题号」按钮开合
-  const side = h("aside", { class: "card practice-side result-side", id: "result-nav", "aria-label": "题号导航" },
+  const side = h("aside", { class: "card practice-side result-side nav-sheet", id: "result-nav", "aria-label": "题号导航" },
     h("div", { class: "row-between" }, h("h2", { class: "card-title" }, "题号"), h("div", { class: "result-filters" }, filterBtns)), navEl);
+  const { fab, scrim, toggleSheet } = navSheet(side, "result-nav");
 
   function cardFor(q, i) {
     const it = itemOf.get(q.stable_id) || {};
