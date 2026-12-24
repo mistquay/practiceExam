@@ -2,12 +2,14 @@
 // 使用练习专用 DTO（/api/practice/*），与考试视图 / 考试 DTO 完全分离。
 import { fetchPracticeQuestions, submitPractice } from "../api/practice.js";
 import { get } from "../api/http.js";
+import { removeWrong } from "../api/records.js";
 import { loadPracticeDraft, savePracticeDraft, clearPracticeDraft } from "../state/practice-draft.js";
 import { getUser } from "../state/session.js";
 import { h, mount, loading, errorBox, empty } from "../components/dom.js";
 import { renderQuestionCard, readChoice, lockCard, markCard, kindOf } from "../components/question-card.js";
 import { renderNav, updateNavItem } from "../components/question-nav.js";
-import { toastError } from "../components/toast.js";
+import { toast, toastError } from "../components/toast.js";
+import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
 import { wrongPracticePath } from "./wrong-book.js";
@@ -93,6 +95,7 @@ export async function render(view, { query, navigate }) {
     return;
   }
 
+  const fromWrong = saved ? !!saved.fromWrong : query.get("source") === "wrong";
   const againPath = saved ? null : location.hash.replace(/^#/, ""); // 续练没有原始筛选条件，不提供再来一组
   let activeDispose = null;
   let viewDisposed = false;
@@ -105,6 +108,7 @@ export async function render(view, { query, navigate }) {
       navigate,
       saved: savedDraft,
       againPath,
+      fromWrong,
       title,
       onReplay: (nextQuestions, nextTitle) => start(nextQuestions, { title: nextTitle }),
     });
@@ -117,7 +121,7 @@ export async function render(view, { query, navigate }) {
   };
 }
 
-function createSession(view, { bankId, questions, navigate, saved, againPath, title = "练习", onReplay }) {
+function createSession(view, { bankId, questions, navigate, saved, againPath, fromWrong, title = "练习", onReplay }) {
   const owner = getUser()?.id;
   let disposed = false;
   // 本次练习的全部状态都在这个闭包里
@@ -139,10 +143,13 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
   const submitBtn = h("button", { class: "btn btn-primary", onclick: () => submit() }, "提交本题");
   const revealBtn = h("button", { class: "btn btn-outline", onclick: () => reveal() }, "查看解析");
   const nextBtn = h("button", { class: "btn btn-outline", onclick: () => go(index + 1) }, "下一题");
+  // 练习错题本时可把当前题手动移出错题本；本次练习里再答错会照常重新进入
+  const removedIds = new Set();
+  const removeBtn = fromWrong ? h("button", { class: "btn btn-ghost", onclick: () => removeCurrent() }, "移出错题本") : null;
 
   function persist() {
     if (disposed || getUser()?.id !== owner) return;
-    savePracticeDraft({ bankId, ids: questions.map(q => q.stable_id), currentId: questions[index].stable_id,
+    savePracticeDraft({ bankId, fromWrong, ids: questions.map(q => q.stable_id), currentId: questions[index].stable_id,
       versions: Object.fromEntries(questions.map(q => [q.stable_id, q.version_hash])), choices,
       results: Object.fromEntries(questions.map((q, i) => [q.stable_id, results[i]])) });
   }
@@ -155,7 +162,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
     view,
     h("div", { class: "page-head" },
       h("h1", null, title),
-      h("a", { href: "#/", class: "btn btn-ghost" }, "结束练习")),
+      h("div", { class: "actions-inline" }, removeBtn, h("a", { href: "#/", class: "btn btn-ghost" }, "结束练习"))),
     h("div", { class: "practice-layout" },
       h("div", { class: "practice-main" },
         cardBox,
@@ -266,6 +273,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
     nextBtn.textContent = index === questions.length - 1 ? "完成" : "下一题";
     submitBtn.disabled = !!r || busy || (kind !== "text" && !readChoice(card));
     revealBtn.disabled = !!r || revealed[index];
+    syncRemoveBtn();
     persist();
   }
 
@@ -284,6 +292,26 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
   function reveal() {
     revealed[index] = true;
     draw();
+  }
+
+  function syncRemoveBtn() {
+    if (!removeBtn) return;
+    const gone = removedIds.has(questions[index].stable_id);
+    removeBtn.disabled = gone;
+    removeBtn.textContent = gone ? "已移出错题本" : "移出错题本";
+  }
+
+  async function removeCurrent() {
+    const question = questions[index];
+    if (!(await confirmDialog({ title: "移出错题本", confirmText: "移出", message: "确定把这道题移出错题本吗？答题记录、笔记不受影响，以后再答错会重新进入错题本。" }))) return;
+    try {
+      await removeWrong(question.stable_id);
+      removedIds.add(question.stable_id);
+      toast("已移出错题本", "success");
+      if (!disposed) syncRemoveBtn();
+    } catch (err) {
+      toastError(err);
+    }
   }
 
   function refreshHeader() {
@@ -305,6 +333,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
     if (optimistic) {
       // 乐观即时反馈：0ms 显示对错与解析，不阻塞切题；后台异步入库并在失败时回滚提示。
       results[at] = { choice, outcome: optimistic };
+      if (optimistic.is_correct === false) removedIds.delete(question.stable_id);
       choices[question.stable_id] = choice;
       lockCard(card);
       markCard(card, optimistic.is_correct === true ? "right" : optimistic.is_correct === false ? "wrong" : null);
@@ -315,6 +344,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
       revealBtn.disabled = true;
       refreshHeader();
       updateNavItem(navEl, at, navStatus(at));
+      syncRemoveBtn();
       persist();
       if (!disposed && optimistic.is_correct === true && at < questions.length - 1) {
         autoNextTimer = setTimeout(() => {
@@ -350,6 +380,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, ti
     try {
       const outcome = await submitPractice({ bankId, stableId: question.stable_id, userAnswer: choice });
       results[at] = { choice, outcome };
+      if (outcome.is_correct === false) removedIds.delete(question.stable_id);
       persist();
       if (!disposed && outcome.is_correct === true && at < questions.length - 1) {
         autoNextTimer = setTimeout(() => {

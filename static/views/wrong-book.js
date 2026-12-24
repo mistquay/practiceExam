@@ -64,8 +64,10 @@ export async function render(view, { navigate }) {
   );
 
   async function remove(row) {
+    if (!(await confirmDialog({ title: "移出错题本", confirmText: "移出", message: "确定把这道题移出错题本吗？答题记录、笔记不受影响，以后再答错会重新进入错题本。" }))) return;
     try {
       await removeWrong(row.stable_id);
+      toast("已移出错题本", "success");
       load();
     } catch (err) {
       toastError(err);
@@ -78,7 +80,7 @@ export async function render(view, { navigate }) {
       const rows = listOf(await listWrong(bankId));
       mount(
         body,
-        rows.length ? h("p", { class: "hint" }, `答错或未作答进入错题本；连续答对 ${rows[0].master_streak} 次自动移出，中间答错一次重新计数。`) : null,
+        rows.length ? h("p", { class: "hint" }, `答错或未作答进入错题本；连续答对 ${rows[0].master_streak} 次自动移出，中间答错一次重新计数；也可点「移除」手动移出。`) : null,
         dataTable(
           [
             { title: "题干", render: (r) => h("div", { class: "cell-stem" }, r.stem || r.stable_id) },
