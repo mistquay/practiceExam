@@ -4,8 +4,8 @@
 合为一个；同名不同号（如 4/5 号《新安全生产法》）是不同人员版本，分开。根目录的保命题汇总不单列。
 分类见 fixtures/subject_catalog.yaml，只作标签。
 
-考试范围 = 人员目录直属文件（必考）+ 该目录「专业自选」里所选专业代码的文件。按「我的方向」选时，
-专业代码 = 所选子专业 + 同领域通用部分。练习、模拟考试、模板组卷都通过 scope_files 取范围。
+原安规范围 = 人员目录直属文件（必考）+ 该目录「专业自选」里所选专业代码的文件。
+外包学习范围按科目取来源，正式考试仍通过 scope_files 取人员目录。
 """
 from __future__ import annotations
 
@@ -128,12 +128,17 @@ def _static_bank(conn: sqlite3.Connection, bank: int) -> dict:
             file_meta[r["source_file_id"]] = (r["subject_id"], r["syllabus_kind"])
 
         subjects_list = []
+        outsourcing = []
         for r in conn.execute("SELECT * FROM subjects WHERE bank_version_id = ?", (bank,)):
             qs = subj_qids.get(r["id"])
             if not qs:
                 continue
             code, title = split_name(r["name"])
             qset = frozenset(qs)
+            if r["category"].startswith("外包·"):
+                role = title.split("-", 1)[0] if "-" in title else None
+                outsourcing.append({"id": r["id"], "name": title, "role": role,
+                                    "total": len(qset), "order": r["sort_order"]})
             outlines = Counter(outline_of[q] for q in qset if q in outline_of)
             type_counts = Counter(qtype_of[q] for q in qset)
             subjects_list.append({
@@ -169,6 +174,7 @@ def _static_bank(conn: sqlite3.Connection, bank: int) -> dict:
 
         return {
             "subjects": subjects_list,
+            "outsourcing": sorted(outsourcing, key=lambda s: (s["order"], s["name"])),
             "file_qids": {fid: frozenset(s) for fid, s in file_qids.items()},
             "file_meta": file_meta,
             "qtype_of": qtype_of,
@@ -271,9 +277,29 @@ def _scope_summary_from_files(static: dict, files: list[int]) -> tuple[dict, set
     return summary, scope_qids, scope_subject_ids, kinds
 
 
-def scope_summary(conn: sqlite3.Connection, bank: int, person: str | None, specialty_code: str | None) -> dict:
+def outsourcing_options(conn: sqlite3.Connection, bank: int) -> list[dict]:
+    return _static_bank(conn, bank)["outsourcing"]
+
+
+def _outsourcing_ids(conn: sqlite3.Connection, bank: int, role: str, names: list[str]) -> list[int]:
+    options = outsourcing_options(conn, bank)
+    if not role or not any(s["role"] == role for s in options):
+        raise bad_request("请选择有效的外包岗位")
+    selected = set(names)
+    ids = [s["id"] for s in options if s["name"] in selected and s["role"] in (role, None)]
+    if not ids or len(ids) != len(selected):
+        raise bad_request("请至少选择一个当前岗位的科目或公共题库")
+    return ids
+
+
+def scope_summary(conn: sqlite3.Connection, bank: int, person: str | None, specialty_code: str | None,
+                  *, outsourcing_role: str | None = None, subject_names: list[str] | None = None) -> dict:
     """范围摘要：题库文件数、去重题数与题型构成（命中静态缓存，无需重扫全库）。"""
-    files = exam_scope(conn, bank, person, specialty_code)
+    if outsourcing_role is not None:
+        ids = _outsourcing_ids(conn, bank, outsourcing_role, subject_names or [])
+        files = subject_files(conn, bank, ids)
+    else:
+        files = exam_scope(conn, bank, person, specialty_code)
     static = _static_bank(conn, bank)
     summary, _, _, _ = _scope_summary_from_files(static, files)
     return summary
@@ -304,11 +330,17 @@ def catalog(conn: sqlite3.Connection, user, bank: int) -> dict:
     files, scope_ids, kinds, summary, quick_counts = None, set(), {}, None, None
     if profile:
         try:
-            files = exam_scope(conn, bank, profile["person_category"], profile["specialty_code"])
+            external = profile.get("outsourcing")
+            if external and external["active"]:
+                if external["subject_ids"]:
+                    files = subject_files(conn, bank, external["subject_ids"])
+            else:
+                files = exam_scope(conn, bank, profile["person_category"], profile["specialty_code"])
         except ApiError:  # 方向已失效（如题库重导后专业变化）时不阻断目录，前端引导重新选择
             files = None
     if files is not None:
         summary, scope_qids, scope_ids, kinds = _scope_summary_from_files(static, files)
+        summary["practiced"] = len(scope_qids & latest_keys)
         wrong_qids = {
             r[0]
             for r in conn.execute(
@@ -356,20 +388,50 @@ def get_profile(conn: sqlite3.Connection, user, bank: int) -> dict | None:
     row = conn.execute(
         "SELECT person_category, specialty_code, updated_at FROM user_study_profiles "
         "WHERE user_id = ? AND bank_version_id = ?", (user["id"], bank)).fetchone()
-    return dict(row) if row else None
+    external = conn.execute(
+        "SELECT role, subject_names_json, active, updated_at FROM user_outsourcing_profiles "
+        "WHERE user_id = ? AND bank_version_id = ?", (user["id"], bank)).fetchone()
+    if not external:
+        return dict(row) if row else None
+    profile = dict(row) if row else {"person_category": None, "specialty_code": None}
+    names = json.loads(external["subject_names_json"])
+    try:
+        ids = _outsourcing_ids(conn, bank, external["role"], names)
+    except ApiError:  # 撤回题库后保留档案，目录引导重选，重新导入后可恢复。
+        ids = []
+    if external["active"]:
+        profile["updated_at"] = external["updated_at"]
+    profile["outsourcing"] = {"active": bool(external["active"]), "role": external["role"],
+                              "subject_names": names, "subject_ids": ids}
+    return profile
 
 
 def profile_options(conn: sqlite3.Connection, bank: int) -> list[dict]:
     return [{"person_category": p, "electives": elective_options(conn, bank, p)} for p in PERSON_CATEGORIES]
 
 
-def save_profile(conn: sqlite3.Connection, user, bank: int, person: str | None, specialty_code: str | None) -> dict:
-    profile_specialties(conn, bank, person, specialty_code)  # 校验人员类别与专业组合
+def save_profile(conn: sqlite3.Connection, user, bank: int, person: str | None, specialty_code: str | None,
+                 *, outsourcing_role: str | None = None, subject_names: list[str] | None = None) -> dict:
+    if (outsourcing_role is not None and (person or specialty_code)) or (subject_names and outsourcing_role is None):
+        raise bad_request("请单独选择原安规或外包安规题库")
     with write_tx(conn):
-        conn.execute(
-            "INSERT INTO user_study_profiles (user_id, bank_version_id, person_category, specialty_code, "
-            "updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, bank_version_id) DO UPDATE SET "
-            "person_category = excluded.person_category, specialty_code = excluded.specialty_code, "
-            "updated_at = excluded.updated_at",
-            (user["id"], bank, person, specialty_code, now_iso()))
-    return get_profile(conn, user, bank)
+        if outsourcing_role is not None:
+            names = list(dict.fromkeys(subject_names or []))
+            _outsourcing_ids(conn, bank, outsourcing_role, names)
+            conn.execute(
+                "INSERT INTO user_outsourcing_profiles (user_id, bank_version_id, role, subject_names_json, "
+                "active, updated_at) VALUES (?, ?, ?, ?, 1, ?) ON CONFLICT(user_id, bank_version_id) DO UPDATE SET "
+                "role = excluded.role, subject_names_json = excluded.subject_names_json, active = 1, "
+                "updated_at = excluded.updated_at",
+                (user["id"], bank, outsourcing_role, json.dumps(names, ensure_ascii=False), now_iso()))
+        else:
+            profile_specialties(conn, bank, person, specialty_code)
+            conn.execute(
+                "INSERT INTO user_study_profiles (user_id, bank_version_id, person_category, specialty_code, "
+                "updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, bank_version_id) DO UPDATE SET "
+                "person_category = excluded.person_category, specialty_code = excluded.specialty_code, "
+                "updated_at = excluded.updated_at",
+                (user["id"], bank, person, specialty_code, now_iso()))
+            conn.execute("UPDATE user_outsourcing_profiles SET active = 0 WHERE user_id = ? AND bank_version_id = ?",
+                         (user["id"], bank))
+        return get_profile(conn, user, bank)

@@ -435,6 +435,7 @@ main:focus {
 
 .chip-dir {
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   min-height: 38px;
@@ -473,6 +474,7 @@ main:focus {
 .chip-dir .t {
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 19em;
 }
 
 /* ---------- 布局与面板 ---------- */
@@ -1643,6 +1645,11 @@ input[type="file"].input::file-selector-button:hover {
   font-weight: 700;
 }
 
+#plan-title {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 .plan-lead {
   margin: 0.5rem 0 0;
   color: var(--text-soft);
@@ -2080,6 +2087,85 @@ input[type="file"].input::file-selector-button:hover {
 .choice small {
   color: var(--muted);
   font-size: 0.78rem;
+}
+
+.bank-types {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.scope-roles {
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+}
+
+.scope-roles .choice {
+  padding: 11px 8px;
+  text-align: center;
+}
+
+.scope-group {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.scope-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.scope-common {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.scope-option,
+.scope-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.scope-toggle {
+  width: fit-content;
+  padding: 5px 0;
+  font-weight: 600;
+}
+
+.scope-option {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+}
+
+.scope-option:has(input:checked) {
+  background: var(--primary-soft);
+  border-color: var(--primary-line);
+}
+
+.onboard input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--primary);
+}
+
+.scope-option .num {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--text-soft);
+}
+
+.scope-option .tag {
+  margin-left: 6px;
+}
+
+.scope-accuracy {
+  display: none;
 }
 
 /* ---------- 题库：一行一个题库文件 ---------- */
@@ -3107,6 +3193,16 @@ kbd {
   }
 }
 
+@media (min-width: 1261px) {
+  :root:not([data-nav="side"]) .main-nav a {
+    padding-inline: 9px;
+  }
+
+  :root:not([data-nav="side"]) .user-name > span:last-child {
+    max-width: 4em;
+  }
+}
+
 @media (max-width: 1260px) and (min-width: 1081px) {
   :root:not([data-nav="side"]) .topbar-inner {
     gap: 0.45rem;
@@ -3191,13 +3287,33 @@ kbd {
   }
 }
 
-@media (max-width: 900px) {
-  .chip-dir .t {
-    display: none;
+@media (min-width: 769px) and (max-width: 1080px) {
+  .topbar-inner {
+    gap: 8px;
+    padding-inline: 10px;
   }
 
-  .chip-dir {
-    padding-right: 6px;
+  .main-nav a {
+    padding-inline: 7px;
+    font-size: 0.86rem;
+  }
+
+  .chip-dir .t {
+    max-width: 8em;
+  }
+
+  .user-name > span:last-child {
+    display: none;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 950px) {
+  .main-nav a {
+    padding-inline: 5px;
+  }
+
+  .chip-dir .t {
+    max-width: clamp(6em, 100vw - 685px, 12em);
   }
 }
 
@@ -3386,6 +3502,11 @@ kbd {
     display: block;
   }
 
+  .scope-accuracy {
+    display: block;
+    color: var(--text-soft);
+  }
+
   .otable-home td:first-child {
     width: 100%;
   }
@@ -3405,10 +3526,6 @@ kbd {
 
   .wrong-list .wrong-meta {
     display: block;
-  }
-
-  .chip-dir .t {
-    display: none;
   }
 
   .chip-dir {
@@ -3433,6 +3550,37 @@ kbd {
   .search,
   .search .input {
     width: 100%;
+  }
+}
+
+@media (max-width: 680px) {
+  .scope-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .scope-common {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px), (min-width: 769px) and (max-width: 950px) {
+  .topbar-inner:has(.chip-dir:not([hidden])) .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .scope-options:not(.scope-common) .scope-option {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    padding: 8px;
+    gap: 2px 6px;
+  }
+
+  .scope-options:not(.scope-common) .num {
+    grid-column: 2;
+    margin-left: 0;
   }
 }
 

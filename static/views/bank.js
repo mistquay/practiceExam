@@ -3,12 +3,12 @@
 import { getCatalog } from "../api/catalog.js";
 import { fetchPracticeFilters } from "../api/practice.js";
 import { getDimension } from "../api/banks.js";
-import { loadProfile, cachedProfile, profileLabel, specialtyName } from "../state/profile.js";
+import { loadProfile, cachedProfile, profileLabel, specialtyName, syncProfile } from "../state/profile.js";
 import { getUser } from "../state/session.js";
 import { peekCache } from "../state/cache.js";
 import { createSubjectDrawer } from "../components/subject-drawer.js";
 import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
-import { scopeParams, myScope, practicePath, mockPath } from "../components/scope.js";
+import { scopeParams, myScope, practicePath, mockPath, scopeSubjects } from "../components/scope.js";
 import { renderPracticePicker } from "./practice-picker.js";
 import { h, mount, loading, errorBox } from "../components/dom.js";
 
@@ -25,11 +25,12 @@ export async function render(view, { navigate }) {
   try {
     data = await loadProfile();
     catalog = await getCatalog(data.bank_id);
+    data = syncProfile(data, catalog.profile);
   } catch (err) { mount(view, errorBox(err)); return; }
 
   const bankId = data.bank_id;
   const scope = catalog.scope ? myScope(data) : null;
-  const mine = catalog.subjects.filter((s) => s.in_scope);
+  const mine = scopeSubjects(catalog);
   const other = catalog.subjects.filter((s) => !s.in_scope);
   const state = { tab: scope ? "mine" : "other", q: "" };
   const byId = new Map(catalog.subjects.map((s) => [s.id, s]));
@@ -97,10 +98,9 @@ export async function render(view, { navigate }) {
       return h("p", null, "还没有设置考试范围。",
         h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => navigate("/?setup=1") }, "设置考试范围"));
     }
-    const done = mine.reduce((a, s) => a + s.practiced, 0);
     return h("p", null, h("b", null, profileLabel(data)), " · ", h("span", { class: "num" }, catalog.scope.file_count),
       " 个文件 · ", h("span", { class: "num" }, catalog.scope.question_count), " 题 · 已练 ",
-      h("span", { class: "num" }, `${Math.min(done, catalog.scope.question_count)}/${catalog.scope.question_count}`), " ",
+      h("span", { class: "num" }, `${catalog.scope.practiced}/${catalog.scope.question_count}`), " ",
       h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => navigate("/?setup=1") }, "修改范围"));
   }
 
@@ -111,6 +111,7 @@ export async function render(view, { navigate }) {
 
   function groups() {
     if (state.tab === "mine") {
+      if (scope.outsourcing) return [[`外包·${data.profile.outsourcing.role}`, mine]];
       const p = data.profile;
       const name = specialtyName(data, p.person_category, p.specialty_code);
       return [
@@ -126,8 +127,10 @@ export async function render(view, { navigate }) {
     for (const [label, all] of groups()) {
       const list = all.filter(match);
       if (!list.length) continue;
-      const n = list.reduce((a, s) => a + s.total, 0);
-      trs.push(h("tr", { class: "grp" }, h("td", { colspan: 7 }, `${label}（${list.length} 个文件，${n} 题）`)));
+      const external = state.tab === "mine" && scope.outsourcing;
+      const n = external ? catalog.scope.question_count : list.reduce((a, s) => a + s.total, 0);
+      const count = external && state.q ? "" : `，${n} 题`;
+      trs.push(h("tr", { class: "grp" }, h("td", { colspan: 7 }, `${label}（${list.length} 个文件${count}）`)));
       list.forEach((s) => trs.push(row(s)));
     }
     if (state.tab === "mine" && !state.q) trs.push(...protectedRows());

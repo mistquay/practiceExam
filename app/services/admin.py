@@ -521,11 +521,20 @@ def user_detail(conn: sqlite3.Connection, user_id: int) -> dict[str, Any]:
         )
     ]
     profile = conn.execute(
-        "SELECT p.person_category, p.specialty_code, COALESCE(s.name, '') AS specialty_name, p.updated_at "
+        "SELECT p.person_category, p.specialty_code, COALESCE(s.name, '') AS specialty_name, p.updated_at, "
+        "NULL AS role, NULL AS subject_names_json "
         "FROM user_study_profiles p LEFT JOIN specialties s ON s.code = p.specialty_code "
-        "WHERE p.user_id = ? ORDER BY p.updated_at DESC LIMIT 1",
-        (user_id,),
+        "WHERE p.user_id = ? UNION ALL "
+        "SELECT NULL, NULL, NULL, updated_at, role, subject_names_json FROM user_outsourcing_profiles "
+        "WHERE user_id = ? AND active = 1 ORDER BY updated_at DESC, role DESC LIMIT 1",
+        (user_id, user_id),
     ).fetchone()
+    study_profile = dict(profile) if profile else None
+    if study_profile:
+        role = study_profile.pop("role")
+        names = study_profile.pop("subject_names_json")
+        if role:
+            study_profile["outsourcing"] = {"role": role, "subject_names": json.loads(names)}
 
     now = now_iso()
     sessions = [
@@ -542,7 +551,7 @@ def user_detail(conn: sqlite3.Connection, user_id: int) -> dict[str, Any]:
     ]
     return {
         "user": user,
-        "study_profile": dict(profile) if profile else None,
+        "study_profile": study_profile,
         "stats": {
             "total_answers": int(practice["total_answers"] or 0),
             "unique_questions": int(practice["unique_questions"] or 0),

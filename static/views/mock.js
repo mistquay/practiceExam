@@ -20,11 +20,11 @@ export async function render(view, { navigate, query }) {
   let data;
   try { data = await loadProfile(); } catch (err) { mount(view, errorBox(err)); return; }
   const subjectIds = query.getAll("subject_ids").map(Number).filter(Boolean);
-  const lifesaver = query.get("lifesaver") !== "0";
   const warning = "保命题答错或未作答，整卷记 0 分。";
   const scope = subjectIds.length
     ? { bankId: data.bank_id, subjectIds }
     : myScope(data);
+  const lifesaver = subjectIds.length ? query.get("lifesaver") !== "0" : !scope?.outsourcing;
 
   const quick = h("section", { class: "card plan", "aria-labelledby": "mock-title" });
   const custom = h("details", { class: "card disclosure", ontoggle: openCustom },

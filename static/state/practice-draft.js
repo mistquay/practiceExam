@@ -1,6 +1,15 @@
 import { getUser } from "./session.js";
+import { cachedProfile } from "./profile.js";
 
-const key = () => `practice-draft:${getUser()?.id}`;
+function key() {
+  // 原安规沿用旧键。切换岗位、专业后再开始练习，也能切回原选集续练。
+  const base = `practice-draft:${getUser()?.id}`;
+  const data = cachedProfile();
+  const external = data?.profile?.outsourcing;
+  if (!external?.active) return base;
+  return `${base}:${data.bank_id}:${external.role}:${[...external.subject_names].sort().join(",")}`;
+}
+
 export function loadPracticeDraft() {
   try {
     const value = JSON.parse(localStorage.getItem(key()) || "null");

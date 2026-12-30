@@ -86,6 +86,36 @@ def test_profile_and_catalog_by_file(env, user):
     assert practice["total"] == 920
 
 
+def test_outsourcing_scope_uses_union_of_selected_subjects(env, user):
+    from app.services import subjects as S
+    _, conn, bank = env
+    ids = [r[0] for r in conn.execute(
+        "SELECT stable_id FROM question_versions WHERE bank_version_id = ? AND retired = 0 ORDER BY id LIMIT 6",
+        (bank,))]
+    pools = {
+        "工作负责人-配电电缆（含站室）": ids[:2], "工作负责人-配电架空": ids[1:3],
+        "工作负责人-配电通用": ids[2:4], "隐患题库": ids[3:5], "工作负责人-输电通用": ids[5:],
+    }
+    with conn:
+        for name, questions in pools.items():
+            file_id = conn.execute(
+                "INSERT INTO source_files (bank_version_id, rel_path, md5, real_format) VALUES (?, ?, 'test', 'ooxml')",
+                (bank, f"外包安规/{name}.xlsx")).lastrowid
+            conn.executemany("INSERT INTO question_sources VALUES (?, ?, ?)",
+                             [(bank, sid, file_id) for sid in questions])
+        S.sync_subjects(conn, bank)
+
+    selected = [name for name in pools if "输电" not in name]
+    user.post("/api/practice/submit", json={"bank_id": bank, "stable_id": ids[1], "user_answer": "A"}).raise_for_status()
+    user.put("/api/me/profile", json={"outsourcing_role": "工作负责人", "subject_names": selected}).raise_for_status()
+    profile = user.get("/api/me/profile").json()["profile"]["outsourcing"]
+    catalog = user.get("/api/catalog").json()
+    assert profile["active"] and {s["name"] for s in catalog["subjects"] if s["in_scope"]} == set(selected)
+    assert catalog["scope"]["question_count"] == 5 and catalog["scope"]["practiced"] == 1
+    questions = user.get("/api/practice/questions", params={"subject_ids": profile["subject_ids"]}).json()["questions"]
+    assert {q["stable_id"] for q in questions} == set(ids[:5])
+
+
 def test_mock_exam_always_has_19_required(env, user):
     from app.rules.templates import required_19
     _, conn, bank = env
@@ -138,7 +168,7 @@ def test_migration_0006_backfills_specialty_code(tmp_path, monkeypatch):
         conn.execute("INSERT INTO user_study_profiles VALUES (1, ?, '重点人员', ?, '2026-01-01'), "
                      "(2, ?, '领导人员', NULL, '2026-01-01')", (bank, live, bank))
     conn.close()
-    assert upgrade(db) == ["0006", "0007", "0008", "0009", "0010", "0011", "0012"]
+    assert upgrade(db) == ["0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013"]
     conn = connect(db)
     rows = conn.execute("SELECT user_id, elective_subject_id, specialty_code FROM user_study_profiles "
                         "ORDER BY user_id").fetchall()

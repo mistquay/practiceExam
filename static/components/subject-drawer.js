@@ -40,7 +40,7 @@ export function createSubjectDrawer({ onStart, onToggleSelect }) {
     meta.textContent = [s.code && `编号 ${s.code}`, s.category, s.domain].filter(Boolean).join(" · ");
     title.textContent = s.name;
     mount(persons, s.in_scope
-      ? h("span", { class: "tag accent" }, s.kind === "elective" ? "在我的考试范围 · 专业" : "在我的考试范围 · 必考")
+      ? h("span", { class: "tag accent" }, "在我的考试范围", s.kind && (s.kind === "elective" ? " · 专业" : " · 必考"))
       : h("span", { class: "tag" }, "不在我的考试范围"));
     const max = Math.max(1, ...TYPES.map(([t]) => s.types[t] || 0));
     let mode = 0, count = 20;

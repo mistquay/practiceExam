@@ -13,6 +13,7 @@ import {
   exportUsers,
 } from "../../api/admin.js";
 import { getUser } from "../../state/session.js";
+import { outsourcingLabel } from "../../state/profile.js";
 import { h, mount, loading, errorBox, fmtDateTime } from "../../components/dom.js";
 import { dataTable } from "../../components/table.js";
 import { toast, toastError } from "../../components/toast.js";
@@ -343,6 +344,8 @@ export async function render(view) {
         const u = detail.user;
         const st = detail.stats;
         const prof = detail.study_profile;
+        const direction = prof?.outsourcing ? outsourcingLabel(prof.outsourcing)
+          : [prof?.person_category, prof?.specialty_name].filter(Boolean).join(" · ");
         const sessions = detail.sessions || [];
         const recent = detail.recent_exams || [];
 
@@ -375,7 +378,7 @@ export async function render(view) {
               h("div", { class: "detail-item" }, h("small", { class: "hint" }, "创建时间"), h("div", null, fmtDateTime(u.created_at))),
               h("div", { class: "detail-item" }, h("small", { class: "hint" }, "最近更新"), h("div", null, fmtDateTime(u.updated_at))),
               h("div", { class: "detail-item" }, h("small", { class: "hint" }, "学习方向"),
-                h("div", null, prof ? `${prof.person_category}${prof.specialty_name ? ` · ${prof.specialty_name}` : ""}` : "未设置"))
+                h("div", null, direction || "未设置"))
             )
           ),
           h("div", { class: "detail-section" },

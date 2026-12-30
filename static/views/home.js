@@ -3,12 +3,12 @@
 import { getCatalog, getOverview } from "../api/catalog.js";
 import { fetchPracticeFilters } from "../api/practice.js";
 import { listMyExams } from "../api/exam.js";
-import { loadProfile, cachedProfile, profileLabel } from "../state/profile.js";
+import { loadProfile, cachedProfile, profileLabel, syncProfile } from "../state/profile.js";
 import { peekCache } from "../state/cache.js";
 import { loadPracticeDraft, clearPracticeDraft } from "../state/practice-draft.js";
 import { getUser } from "../state/session.js";
 import { renderOnboard } from "../components/onboard.js";
-import { scopeParams, myScope, practicePath } from "../components/scope.js";
+import { scopeParams, myScope, practicePath, scopeSubjects } from "../components/scope.js";
 import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
 import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
 
@@ -80,23 +80,24 @@ export async function render(view, { navigate, query }) {
     return;
   }
 
-  const scope = myScope(data);
   let catalog, overview;
   try { [catalog, overview] = await Promise.all([getCatalog(data.bank_id), getOverview(data.bank_id)]); }
   catch (err) { mount(view, errorBox(err)); return; }
+  data = syncProfile(data, catalog.profile);
   if (!catalog.scope) {
     // 题库重导后原专业已不存在：重新设置
     renderOnboard(view, { data, onDone: () => navigate("/") });
     return;
   }
 
+  const scope = myScope(data);
   const scopeTypes = catalog.scope.types || {};
   const availableTypes = QTYPE_OPTIONS.map(([t]) => t).filter((t) => (scopeTypes[t] || 0) > 0);
   const prefs = loadPrefs(scopeTypes);
 
   const rows = outlineRows(catalog);
   const n = catalog.scope.question_count;
-  const totals = { n, done: Math.min(n, rows.reduce((a, r) => a + r.practiced, 0)) };
+  const totals = { n, done: catalog.scope.practiced };
   const tip = h("div", { class: "tip", role: "tooltip" });
   const outlineBody = h("tbody");
   const quickCounts = {};
@@ -309,8 +310,8 @@ export async function render(view, { navigate, query }) {
         h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })));
     }
     return h("section", { class: "card plan", "aria-labelledby": "plan-title" },
-      h("h1", { id: "plan-title" }, `${greeting()}${name ? `，${name}` : ""}`),
-      h("p", { class: "plan-lead" }, "你的考试范围是 ", h("b", null, profileLabel(data)), "：共 ",
+      h("h1", { id: "plan-title" }, scope.outsourcing ? profileLabel(data) : `${greeting()}${name ? `，${name}` : ""}`),
+      h("p", { class: "plan-lead" }, scope.outsourcing ? null : ["你的考试范围是 ", h("b", null, profileLabel(data)), "："], "共 ",
         h("b", { class: "num" }, rows.length), " 个题库文件、", h("b", { class: "num" }, totals.n), " 道题，已练 ",
         h("b", { class: "num" }, totals.done), " 道，还有 ", h("b", { class: "num" }, totals.n - totals.done), " 道没做过。"),
       h("div", { class: "strip-wrap" },
@@ -395,8 +396,8 @@ export async function render(view, { navigate, query }) {
           `${label} ${counts[key]}`)));
     function draw() {
       const list = rows.filter((r) => filter === "all" || (filter === "todo" ? r.practiced < r.n : progressState(r) === "weak"));
-      const groups = [["core", "必考"], ["elective", "专业"]];
-      const trs = [];
+      const trs = scope.outsourcing ? list.map(outlineRow) : [];
+      const groups = scope.outsourcing ? [] : [["core", "必考"], ["elective", "专业"]];
       for (const [kind, label] of groups) {
         const part = list.filter((r) => r.kind === kind);
         if (!part.length) continue;
@@ -435,7 +436,8 @@ export async function render(view, { navigate, query }) {
       h("td", { class: "hide-s" }, h("span", { class: "tag" }, r.category)),
       h("td", { class: "r num hide-s" }, r.n),
       h("td", null, h("div", { class: "prog" }, h("div", { class: `bar ${st}` }, h("i", { style: `width:${pct}%` })),
-        h("span", { class: "num" }, `${r.practiced}/${r.n}`))),
+        h("span", { class: "num" }, `${r.practiced}/${r.n}`),
+        scope.outsourcing && r.practiced > 0 && h("small", { class: "scope-accuracy" }, `正确率 ${r.accuracy}%`))),
       h("td", { class: "r num hide-s" }, r.practiced ? `${r.accuracy}%` : "—"),
       h("td", { class: "r" }, h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: go },
         r.practiced === 0 ? "开始" : finished ? "复习" : "继续")));
@@ -565,8 +567,10 @@ export async function render(view, { navigate, query }) {
 /* ---------- 工具 ---------- */
 
 function outlineRows(catalog) {
-  return catalog.subjects.filter((s) => s.in_scope).map((s) => ({
-    id: s.id, code: s.code, name: s.name, category: s.category, kind: s.kind, types: s.types, ...subjectProgress(s.total, s),
+  const external = catalog.profile.outsourcing;
+  return scopeSubjects(catalog).map((s) => ({
+    id: s.id, code: s.code, name: external?.active ? s.name.replace(`${external.role}-`, "") : s.name,
+    category: s.category, kind: s.kind, types: s.types, ...subjectProgress(s.total, s),
   }));
 }
 

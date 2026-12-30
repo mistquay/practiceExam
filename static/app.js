@@ -197,7 +197,8 @@ h("span", { class: "dot", "aria-hidden": "true" }, h("span", { class: "icon", "d
 onProfileChange((data) => {
   dirLabel.textContent = profileLabel(data);
   dirChip.hidden = !data?.profile;
-  dirChip.setAttribute("aria-label", `考试范围：${profileLabel(data)}，点击修改`);
+  dirChip.title = `考试范围：${dirLabel.textContent}，点击修改`;
+  dirChip.setAttribute("aria-label", dirChip.title);
 });
 
 const NAV_LINKS = [

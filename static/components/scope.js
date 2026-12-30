@@ -1,4 +1,4 @@
-// 练习范围 → 练习页链接 / 接口参数。范围有两种：我的考试范围（人员 + 子专业）或所选题库文件（subjectIds）。
+// 原安规按人员与子专业取题，外包方向和题库组合共用按科目取题的路径。
 // scope: { bankId, mine?: boolean, person?, specialty?, subjectIds?: number[] }
 
 /** 接口参数（/api/practice/filters、/api/self-tests/*） */
@@ -15,7 +15,20 @@ export function scopeParams(scope) {
 /** 当前「我的方向」对应的考试范围；未设置方向时返回 null */
 export function myScope(data) {
   const p = data?.profile;
+  if (p?.outsourcing?.active) {
+    const subjectIds = p.outsourcing.subject_ids;
+    return subjectIds.length ? { bankId: data.bank_id, subjectIds, outsourcing: true } : null;
+  }
   return p ? { bankId: data.bank_id, mine: true, person: p.person_category, specialty: p.specialty_code } : null;
+}
+
+/** 外包科目沿用档案中的分类顺序，隐患在前，巡检在后。 */
+export function scopeSubjects(catalog) {
+  const mine = catalog.subjects.filter((s) => s.in_scope);
+  const external = catalog.profile?.outsourcing;
+  if (!external?.active) return mine;
+  const byId = new Map(mine.map((s) => [s.id, s]));
+  return external.subject_ids.map((id) => byId.get(id));
 }
 
 /** 练习页链接：/practice?bank=…；options: source / order / count / qtypes / tags */

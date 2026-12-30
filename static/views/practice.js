@@ -5,6 +5,7 @@ import { get } from "../api/http.js";
 import { removeWrong } from "../api/records.js";
 import { loadPracticeDraft, savePracticeDraft, clearPracticeDraft } from "../state/practice-draft.js";
 import { getUser } from "../state/session.js";
+import { loadProfile } from "../state/profile.js";
 import { h, mount, loading, errorBox, empty } from "../components/dom.js";
 import { renderQuestionCard, readChoice, lockCard, markCard, kindOf } from "../components/question-card.js";
 import { renderNav, updateNavItem } from "../components/question-nav.js";
@@ -62,6 +63,7 @@ function localOutcome(question, choice) {
 }
 
 export async function render(view, { query, navigate }) {
+  await loadProfile();
   const saved = query.has("resume") ? loadPracticeDraft() : null;
   const bankId = saved?.bankId || query.get("bank");
   if (!bankId) {
