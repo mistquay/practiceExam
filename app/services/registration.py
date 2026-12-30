@@ -165,7 +165,7 @@ def register(conn: sqlite3.Connection, ip: str, data):
     supplied = answer.strip() if isinstance(answer, str) and len(answer) <= 32 else ''
     guard.consume(ip, cid, supplied if re.fullmatch(r'[0-9]{4}', supplied) else '')
     if set(data) - {'employee_no', 'password', 'captcha_id', 'captcha', 'invite_code'}:
-        raise bad_request('注册仅接受用户名、密码、验证码和邀请码，不可设置角色等属性')
+        raise bad_request('注册仅接受用户名、密码、验证码和小口令，不可设置角色等属性')
     username, password = data.get('employee_no'), data.get('password')
     if not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{2,31}', username):
         raise bad_request('用户名须为3–32位字母、数字、下划线或短横线，以字母或数字开头，不能含空格')

@@ -22,9 +22,16 @@ import { confirmDialog } from "../../components/dialog.js";
 const PAGE_SIZE = 20;
 const CSV_TEMPLATE = "\ufeffemployee_no,name,team,role,initial_password\nE001,张三,配电一班,examinee,Init@12345\n";
 
+// 登录记录从会话表开始有的那天算起：之后建的账号没有记录就是从没登录，更早的账号只能显示暂无记录
+function lastLoginText(u, since) {
+  if (u.last_login_at) return fmtDateTime(u.last_login_at);
+  if (since && u.created_at >= since) return h("span", { class: "badge badge-warn" }, "从没登录");
+  return h("span", { class: "hint", title: since ? `登录记录从 ${fmtDateTime(since)} 开始` : "还没有登录记录" }, "暂无记录");
+}
+
 export async function render(view) {
   const me = getUser();
-  const state = { page: 1, q: "", role: "", status: "", team: "" };
+  const state = { page: 1, q: "", role: "", status: "", team: "", login: "" };
   const overlays = new Set();
 
   function trackOverlay(el, cleanup) {
@@ -146,6 +153,13 @@ export async function render(view) {
     h("option", { value: "all" }, "全部（含已删）")
   );
   const teamFilter = h("select", { class: "input", "aria-label": "班组筛选" }, h("option", { value: "" }, "全部班组"));
+  const loginFilter = h(
+    "select",
+    { class: "input", "aria-label": "登录情况筛选" },
+    h("option", { value: "" }, "全部登录情况"),
+    h("option", { value: "never" }, "从没登录"),
+    h("option", { value: "stale" }, "30 天以上没登录")
+  );
   const listBox = h("div");
   const pagerBox = h("div", { class: "actions" });
 
@@ -154,12 +168,14 @@ export async function render(view) {
     state.role = roleFilter.value;
     state.status = statusFilter.value;
     state.team = teamFilter.value;
+    state.login = loginFilter.value;
     state.page = 1;
     search();
   }
   roleFilter.addEventListener("change", applyFiltersFromControls);
   statusFilter.addEventListener("change", applyFiltersFromControls);
   teamFilter.addEventListener("change", applyFiltersFromControls);
+  loginFilter.addEventListener("change", applyFiltersFromControls);
 
   /* ---------- 临时密码复制弹窗 ---------- */
   function showTempPasswordModal(title, employeeNo, tempPassword, extraHint) {
@@ -518,6 +534,7 @@ export async function render(view) {
         role: state.role || undefined,
         status: state.status || undefined,
         team: state.team || undefined,
+        login: state.login || undefined,
         page: state.page,
         page_size: PAGE_SIZE,
       });
@@ -533,6 +550,7 @@ export async function render(view) {
             { title: "单位/班组", render: (u) => u.team || "—" },
             { title: "角色", render: (u) => (u.role === "admin" ? "管理员" : "考生") },
             { title: "状态", render: renderStatusBadge },
+            { title: "最近登录", render: (u) => lastLoginText(u, data.login_records_since) },
             {
               title: "操作",
               render: (u) => {
@@ -647,6 +665,7 @@ export async function render(view) {
         roleFilter,
         statusFilter,
         teamFilter,
+        loginFilter,
         h("button", { type: "submit", class: "btn btn-outline" }, "查询")
       ),
       listBox,

@@ -11,12 +11,14 @@ from typing import Any
 from app.services import audit
 from app.services.db import write_tx
 from app.services.errors import ApiError, bad_request, not_found
-from app.services.util import now_iso
+from app.services.util import add_minutes, now_iso, utcnow
 
 MODES = ('open', 'invite', 'closed')
 CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 去掉易混的 I/O/0/1
-# 关闭注册与人数已满对外统一用此说法，不暴露真实原因。
-PAUSED_MESSAGE = '系统当前负载较高，暂停新用户注册，请稍后再试'
+# 关闭注册与人数已满对外统一用此说法，不暴露真实原因；注册页另有随机的委婉文案。
+PAUSED_MESSAGE = '这会儿系统负载有点高，新账号暂时进不来，过阵子再来试试'
+# 对外把邀请码叫「小口令」；管理后台仍用直白说法。
+CODE_INVALID_MESSAGE = '小口令对不上，可能抄错了或已经用不了，请找管理员要一个新的'
 
 
 def _setting(conn: sqlite3.Connection, key: str) -> str | None:
@@ -56,22 +58,25 @@ def check_and_consume(conn: sqlite3.Connection, invite_code: Any) -> int | None:
     code = invite_code.strip().upper() if isinstance(invite_code, str) else ''
     rows = conn.execute(
         'UPDATE invite_codes SET used_count = used_count + 1 '
-        'WHERE code = ? AND revoked_at IS NULL AND used_count < max_uses RETURNING id', (code,)).fetchall()
+        'WHERE code = ? AND revoked_at IS NULL AND used_count < max_uses '
+        'AND (expires_at IS NULL OR expires_at > ?) RETURNING id', (code, now_iso())).fetchall()
     if not rows:
-        raise bad_request('邀请码无效、已用完或已作废')
+        raise bad_request(CODE_INVALID_MESSAGE)
     return rows[0]['id']
 
 
 def admin_view(conn: sqlite3.Connection) -> dict[str, Any]:
     invites = [dict(r) for r in conn.execute(
-        'SELECT id, code, max_uses, used_count, note, created_by, created_at, revoked_at '
+        'SELECT id, code, max_uses, used_count, note, created_by, created_at, revoked_at, expires_at '
         'FROM invite_codes ORDER BY id DESC')]
     used_by: dict[int, list[str]] = {}
     for r in conn.execute('SELECT invite_code_id, employee_no FROM users '
                           'WHERE invite_code_id IS NOT NULL ORDER BY id'):
         used_by.setdefault(r['invite_code_id'], []).append(r['employee_no'])
+    now = now_iso()
     for invite in invites:
         invite['used_by'] = used_by.get(invite['id'], [])
+        invite['expired'] = invite['expires_at'] is not None and invite['expires_at'] <= now
     return {**settings(conn), 'user_count': user_count(conn), 'invites': invites}
 
 
@@ -91,18 +96,20 @@ def update_settings(conn: sqlite3.Connection, actor: str, mode: str, max_users: 
     return admin_view(conn)
 
 
-def create_invite(conn: sqlite3.Connection, actor: str, max_uses: int, note: str) -> dict[str, Any]:
+def create_invite(conn: sqlite3.Connection, actor: str, max_uses: int, note: str,
+                  expire_days: int | None = None) -> dict[str, Any]:
+    expires_at = add_minutes(utcnow(), expire_days * 24 * 60) if expire_days else None
     with write_tx(conn):
         while True:
             code = ''.join(secrets.choice(CODE_ALPHABET) for _ in range(8))
             if not conn.execute('SELECT 1 FROM invite_codes WHERE code = ?', (code,)).fetchone():
                 break
         cur = conn.execute(
-            'INSERT INTO invite_codes (code, max_uses, note, created_by, created_at) VALUES (?,?,?,?,?)',
-            (code, max_uses, note.strip(), actor, now_iso()))
+            'INSERT INTO invite_codes (code, max_uses, note, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?)',
+            (code, max_uses, note.strip(), actor, now_iso(), expires_at))
         audit.log(conn, actor, 'registration.invite_create', f'invite_codes:{cur.lastrowid}',
-                  after={'code': code, 'max_uses': max_uses})
-    return {'id': cur.lastrowid, 'code': code}
+                  after={'code': code, 'max_uses': max_uses, 'expires_at': expires_at})
+    return {'id': cur.lastrowid, 'code': code, 'expires_at': expires_at}
 
 
 def revoke_invite(conn: sqlite3.Connection, actor: str, invite_id: int) -> dict[str, Any]:

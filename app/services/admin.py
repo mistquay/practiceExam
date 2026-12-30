@@ -23,7 +23,7 @@ from app.services.auth import (
 from app.services.db import write_tx
 from app.services.errors import bad_request, conflict, forbidden, not_found
 from app.services.exam import recompute_score
-from app.services.util import fmt_num, instant_ge, instant_le, json_dumps, now_iso, utcnow
+from app.services.util import add_minutes, fmt_num, instant_ge, instant_le, json_dumps, now_iso, utcnow
 
 TEMP_PASSWORD_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
 _USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{1,63}$")
@@ -55,7 +55,8 @@ def _loads(value: Any, default: Any) -> Any:
         return default
 
 
-def _format_user(u: sqlite3.Row, auth_row: sqlite3.Row | None, active_sessions: int = 0) -> dict[str, Any]:
+def _format_user(u: sqlite3.Row, auth_row: sqlite3.Row | None, active_sessions: int = 0,
+                 last_login_at: str | None = None) -> dict[str, Any]:
     return {
         "id": u["id"],
         "employee_no": u["employee_no"],
@@ -69,6 +70,7 @@ def _format_user(u: sqlite3.Row, auth_row: sqlite3.Row | None, active_sessions: 
         "deleted_at": u["deleted_at"],
         "deleted_by": u["deleted_by"],
         "active_sessions": active_sessions,
+        "last_login_at": last_login_at,
         "authorization": authorization_dto(auth_row),
     }
 
@@ -129,6 +131,36 @@ def _bulk_session_counts(conn: sqlite3.Connection, user_ids: list[int]) -> dict[
             (*user_ids, now),
         )
     }
+
+
+def _bulk_last_logins(conn: sqlite3.Connection, user_ids: list[int]) -> dict[int, str]:
+    if not user_ids:
+        return {}
+    marks = ",".join("?" for _ in user_ids)
+    return {
+        int(r["user_id"]): r["at"]
+        for r in conn.execute(
+            f"SELECT user_id, MAX(created_at) AS at FROM app_sessions WHERE user_id IN ({marks}) GROUP BY user_id",
+            user_ids,
+        )
+    }
+
+
+def _login_records_since(conn: sqlite3.Connection) -> str | None:
+    """登录记录（会话表）从哪天开始有；更早建的账号没有会话不代表从没登录。"""
+    return conn.execute("SELECT MIN(created_at) FROM app_sessions").fetchone()[0]
+
+
+def _login_filter(where: str, params: list[Any], login: str, since: str | None) -> tuple[str, list[Any]]:
+    # 没有会话：记录开始后建的账号算从没登录；更早的账号只知道记录开始以来没登录过。
+    start = since or now_iso()
+    last = "(SELECT MAX(s.created_at) FROM app_sessions s WHERE s.user_id = users.id)"
+    if login == "never":
+        clause, extra = f"{last} IS NULL AND created_at >= ?", [start]
+    else:
+        cutoff = add_minutes(utcnow(), -30 * 24 * 60)
+        clause, extra = f"COALESCE({last}, CASE WHEN created_at < ? THEN ? END) < ?", [start, start, cutoff]
+    return (f"{where} AND {clause}" if where else f" WHERE {clause}"), [*params, *extra]
 
 
 def _user_filter_where(
@@ -249,11 +281,15 @@ def list_users_page(
     role: str | None = None,
     status: str | None = None,
     team: str | None = None,
+    login: str | None = None,
     page: int = 1,
     page_size: int = 200,
 ) -> dict[str, Any]:
     """零 N+1 查询：支持多维筛选、分页、全局统计与班组下拉项。"""
     where, params = _user_filter_where(q=q, role=role, status=status, team=team)
+    since = _login_records_since(conn)
+    if login:
+        where, params = _login_filter(where, params, login, since)
     total = int(conn.execute("SELECT COUNT(*) FROM users" + where, params).fetchone()[0])
     page = max(1, int(page))
     page_size = max(1, min(500, int(page_size)))
@@ -265,7 +301,9 @@ def list_users_page(
     user_ids = [int(r["id"]) for r in rows]
     auth_map = _bulk_authorizations(conn, user_ids)
     sess_map = _bulk_session_counts(conn, user_ids)
-    users = [_format_user(r, auth_map.get(int(r["id"])), sess_map.get(int(r["id"]), 0)) for r in rows]
+    login_map = _bulk_last_logins(conn, user_ids)
+    users = [_format_user(r, auth_map.get(int(r["id"])), sess_map.get(int(r["id"]), 0), login_map.get(int(r["id"])))
+             for r in rows]
 
     stat_row = conn.execute(
         "SELECT "
@@ -295,6 +333,7 @@ def list_users_page(
             "deleted": int(stat_row["deleted"] or 0),
         },
         "teams": teams,
+        "login_records_since": since,
     }
 
 

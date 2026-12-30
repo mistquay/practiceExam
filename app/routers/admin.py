@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 import zipfile
+from typing import Literal
 from urllib.parse import quote
 from xml.etree.ElementTree import ParseError
 
@@ -52,13 +53,14 @@ def list_users(
     role: str | None = None,
     status: str | None = None,
     team: str | None = None,
+    login: Literal["never", "stale"] | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(200, ge=1, le=500),
     admin=Depends(admin_user),
     conn: sqlite3.Connection = Depends(get_conn),
 ):
     return admin_service.list_users_page(
-        conn, q=q, role=role, status=status, team=team, page=page, page_size=page_size,
+        conn, q=q, role=role, status=status, team=team, login=login, page=page, page_size=page_size,
     )
 
 
@@ -283,7 +285,7 @@ def update_registration_settings(body: RegistrationSettingsIn, admin=Depends(adm
 
 @router.post("/registration/invites", status_code=201)
 def create_invite(body: InviteCreateIn, admin=Depends(admin_user), conn: sqlite3.Connection = Depends(get_conn)):
-    return registration_control.create_invite(conn, actor_of(admin), body.max_uses, body.note)
+    return registration_control.create_invite(conn, actor_of(admin), body.max_uses, body.note, body.expire_days)
 
 
 @router.post("/registration/invites/{invite_id}/revoke")

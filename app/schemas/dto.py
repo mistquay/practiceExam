@@ -75,6 +75,7 @@ class RegistrationSettingsIn(StrictDto):
 class InviteCreateIn(StrictDto):
     max_uses: int = Field(1, ge=1)
     note: str = Field("", max_length=100)
+    expire_days: Literal[1, 3, 7] | None = None
 
 
 class UserPatchIn(StrictDto):

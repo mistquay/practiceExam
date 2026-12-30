@@ -1,5 +1,6 @@
 // 自助注册：验证码仅以服务器生成的 PNG 展示，答案不在客户端保存。
-// 先读注册状态：暂停时只显示提示；需要邀请码时多一个输入框。后端同样校验。
+// 先读注册状态：暂停时只显示提示；需要邀请码时多一个「小口令」输入框（对外不说邀请码），
+// 注册链接带 ?k= 时自动填好。后端同样校验。
 import { get, post } from "../api/http.js";
 import { h, mount, loading, errorBox } from "../components/dom.js";
 
@@ -23,7 +24,7 @@ export async function render(view, ctx) {
   return renderForm(view, ctx, status.invite_required);
 }
 
-function renderForm(view, { navigate }, inviteRequired) {
+function renderForm(view, { navigate, query }, inviteRequired) {
   let challengeId = "";
   let imageUrl = "";
   let disposed = false;
@@ -34,7 +35,7 @@ function renderForm(view, { navigate }, inviteRequired) {
     required: true, minlength: 8, maxlength: 72, "aria-describedby": "password-help" });
   const confirm = h("input", { class: "input", type: "password", name: "confirm_password", autocomplete: "new-password", required: true });
   const invite = inviteRequired ? h("input", { class: "input", name: "invite_code", autocomplete: "off",
-    required: true, maxlength: 32, "aria-describedby": "invite-help" }) : null;
+    required: true, maxlength: 32, "aria-describedby": "invite-help", value: query.get("k") || "" }) : null;
   const code = h("input", { class: "input", name: "captcha", inputmode: "numeric", autocomplete: "off",
     required: true, pattern: "[0-9]{4}", maxlength: 4, "aria-describedby": "captcha-help" });
   const image = h("img", { alt: "四位数字验证码", width: 152, height: 52 });
@@ -122,8 +123,8 @@ function renderForm(view, { navigate }, inviteRequired) {
       h("label", { class: "field" }, h("span", null, "密码"), password),
       h("p", { class: "hint", id: "password-help" }, "至少8位，包含字母和数字，不含空格。"),
       h("label", { class: "field" }, h("span", null, "确认密码"), confirm),
-      invite && h("label", { class: "field" }, h("span", null, "邀请码"), invite),
-      invite && h("p", { class: "hint", id: "invite-help" }, "当前需凭邀请码注册，请向管理员索取。"),
+      invite && h("label", { class: "field" }, h("span", null, "小口令"), invite),
+      invite && h("p", { class: "hint", id: "invite-help" }, "现在要对一句小口令才能注册，口令找管理员要，不区分大小写。"),
       h("label", { class: "field" }, h("span", null, "图形验证码"), code),
       refresh, h("div", { id: "captcha-help" }, captchaMessage), message, submit),
     h("p", { class: "hint" }, "已有账号？", h("a", { href: "#/login" }, "返回登录"))));

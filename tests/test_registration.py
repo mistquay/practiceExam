@@ -243,7 +243,7 @@ def test_concurrent_registration_same_name_and_challenge(scenario, protection):
 
 def test_registration_control_modes_invites_and_limit(scenario, protection):
     _, admin, user, conn, _ = scenario
-    paused = '系统当前负载较高，暂停新用户注册，请稍后再试'
+    paused = '这会儿系统负载有点高，新账号暂时进不来，过阵子再来试试'
     status = lambda: user.get('/api/auth/registration').json()
     assert status() == {'accepting': True, 'invite_required': False, 'message': None}
     assert user.get('/api/admin/registration').status_code == 403
@@ -281,3 +281,37 @@ def test_registration_control_modes_invites_and_limit(scenario, protection):
     assert admin.put('/api/admin/registration', json={'mode': 'open', 'max_users': count + 1}).status_code == 200
     assert user.post('/api/auth/register', json=payload(challenge(user), employee_no='fifth')).status_code == 201
     assert user.post('/api/auth/register', json=payload(challenge(user), employee_no='sixth')).status_code == 503
+
+
+def test_invite_expiry_and_last_login_filter(scenario, protection):
+    _, admin, user, conn, _ = scenario
+    assert admin.put('/api/admin/registration', json={'mode': 'invite'}).status_code == 200
+    assert admin.post('/api/admin/registration/invites', json={'expire_days': 2}).status_code == 422
+    fresh = admin.post('/api/admin/registration/invites', json={'expire_days': 7}).json()
+    stale = admin.post('/api/admin/registration/invites', json={'expire_days': 1}).json()
+    assert fresh['expires_at'] and stale['expires_at']
+    conn.execute("UPDATE invite_codes SET expires_at = '2000-01-01T00:00:00+00:00' WHERE id = ?", (stale['id'],))
+    conn.commit()
+    invites = {i['id']: i for i in admin.get('/api/admin/registration').json()['invites']}
+    assert invites[stale['id']]['expired'] is True and invites[fresh['id']]['expired'] is False
+    rejected = user.post('/api/auth/register', json=payload(challenge(user), invite_code=stale['code']))
+    assert rejected.status_code == 400 and '邀请码' not in rejected.text
+    assert user.post('/api/auth/register', json=payload(challenge(user), invite_code=fresh['code'])).status_code == 201
+
+    # 会话表记录开始前建的账号没有登录记录：不算从没登录，只按记录开始时间判断是否长期未登录。
+    since = '2000-01-01T00:00:00+00:00'
+    conn.execute("INSERT INTO users (employee_no, name, password_hash, role, active, must_change_password, created_at) "
+                 "VALUES ('old_one', '老账号', 'x', 'examinee', 1, 0, '1999-12-01T00:00:00+00:00')")
+    conn.execute("INSERT INTO app_sessions (token, user_id, created_at, expires_at) "
+                 "SELECT 'first-token', id, ?, ? FROM users WHERE employee_no = 'old_one'", (since, since))
+    conn.execute("INSERT INTO users (employee_no, name, password_hash, role, active, must_change_password, created_at) "
+                 "VALUES ('legacy', '更早账号', 'x', 'examinee', 1, 0, '1999-06-01T00:00:00+00:00')")
+    conn.commit()
+    page = admin.get('/api/admin/users').json()
+    rows = {u['employee_no']: u for u in page['users']}
+    assert page['login_records_since'] == since and rows['old_one']['last_login_at'] == since
+    assert rows['legacy']['last_login_at'] is None and rows['new_user']['last_login_at'] is None
+    never = {u['employee_no'] for u in admin.get('/api/admin/users', params={'login': 'never'}).json()['users']}
+    stale_users = {u['employee_no'] for u in admin.get('/api/admin/users', params={'login': 'stale'}).json()['users']}
+    assert 'new_user' in never and 'legacy' not in never and 'old_one' not in never
+    assert {'old_one', 'legacy'} <= stale_users and 'new_user' not in stale_users
