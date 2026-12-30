@@ -11,6 +11,7 @@ import { renderOnboard } from "../components/onboard.js";
 import { scopeParams, myScope, practicePath, scopeSubjects } from "../components/scope.js";
 import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
 import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
+import { countUp } from "../components/motion.js";
 
 const QTYPE_OPTIONS = [
   ["单选题", "单选"],
@@ -119,6 +120,7 @@ export async function render(view, { navigate, query }) {
         quickCard(),
         examCard())));
   document.body.append(tip); // 悬浮提示按视口定位，挂到 body
+  countUp(view);
   syncQuickDynamic();
   fillQuickCounts();
 
@@ -316,7 +318,7 @@ export async function render(view, { navigate, query }) {
         h("b", { class: "num" }, totals.done), " 道，还有 ", h("b", { class: "num" }, totals.n - totals.done), " 道没做过。"),
       h("div", { class: "strip-wrap" },
         h("div", { class: "strip-top" },
-          h("div", { class: "big" }, pct, h("small", null, "% 已练")),
+          h("div", { class: "big", "data-count": pct }, pct, h("small", null, "% 已练")),
           h("div", { class: "legend", "aria-hidden": "true" },
             legend("var(--ok)", "已掌握"), legend("var(--primary)", "练习中"),
             legend("var(--warn)", "正确率低于 70%"), legend("var(--todo)", "未练"))),
@@ -585,7 +587,8 @@ function legend(color, text) {
 
 function kpi(label, value, unit, extra) {
   return h("div", { class: "kpi" }, h("span", { class: "k" }, label),
-    h("span", { class: "v" }, String(value), unit ? h("small", null, unit) : null), extra);
+    h("span", { class: "v", "data-count": typeof value === "number" ? value : null }, String(value),
+      unit ? h("small", null, unit) : null), extra);
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";

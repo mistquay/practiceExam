@@ -1,5 +1,6 @@
 /* 自带样式系统（无 CDN、无构建链，内网离线可用；数字字体 Manrope 本地自托管，OFL 许可见 fonts/）。
-   视觉：浅蓝场地 + 半透明白色工作面板；深色胶囊标记"当前位置"，导航、分段控件与底部操作条共用这一语言。
+   视觉（风格 A「晴空工作台」）：浅蓝场地 + 实心白色面板 + 细描边；深色胶囊标记"当前位置"，导航、分段控件与底部操作条共用这一语言。
+   不用常驻大面积光晕、毛玻璃和持续运行的背景动画；微动效只动 transform / opacity，见文末「微动效」。
    结构：字体 → token → 基础 → 外框/导航 → 通用组件 → 学习台/题库组件 → 题目/考试 → 响应式 → 暗色 → 动效偏好。
    颜色全部走 CSS 变量；暗色模式只覆盖 token。 */
 
@@ -16,13 +17,11 @@
   color-scheme: light;
 
   /* 场地与面板 */
-  --bg: #edf2fa;
-  --glow-a: rgba(86, 132, 255, 0.28);
-  --glow-b: rgba(40, 200, 190, 0.16);
-  --glow-c: rgba(150, 120, 255, 0.12);
+  --bg: #eef2f8;
+  --band: #dfe8fb;
   --surface: #ffffff;
-  --panel: rgba(255, 255, 255, 0.8);
-  --panel-edge: rgba(255, 255, 255, 0.95);
+  --panel: #ffffff;
+  --panel-edge: #dfe6f1;
   --surface-2: #f3f6fc;
   --surface-3: #e9eef7;
 
@@ -74,9 +73,13 @@
   --side-w: 232px;
   --sticky-top: 92px;
   --shadow-sm: 0 1px 2px rgba(20, 36, 70, 0.06);
-  --shadow: 0 1px 2px rgba(20, 36, 70, 0.05), 0 14px 34px -14px rgba(30, 60, 130, 0.22);
-  --shadow-lg: 0 2px 4px rgba(20, 36, 70, 0.06), 0 22px 44px -16px rgba(30, 60, 130, 0.32);
+  --shadow: 0 1px 2px rgba(20, 36, 70, 0.04), 0 12px 32px -18px rgba(30, 60, 130, 0.28);
+  --shadow-lg: 0 2px 4px rgba(20, 36, 70, 0.06), 0 18px 40px -16px rgba(30, 60, 130, 0.34);
   --scrim: rgba(13, 22, 48, 0.3);
+
+  /* 动效曲线：缓出为主，回弹只用在小元素 */
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
   /* 字体：中文用系统字体；数字用 Manrope（等宽数字） */
   --font-ui: "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
@@ -103,12 +106,8 @@ body {
   font-size: 15px;
   line-height: 1.65;
   color: var(--text);
-  background:
-    radial-gradient(900px 520px at 8% -6%, var(--glow-a), transparent 70%),
-    radial-gradient(760px 480px at 96% 4%, var(--glow-b), transparent 70%),
-    radial-gradient(900px 600px at 70% 110%, var(--glow-c), transparent 70%),
-    var(--bg);
-  background-attachment: fixed;
+  /* 顶部一条静态淡色渐变，随页面滚走，不 fixed、不重绘 */
+  background: linear-gradient(180deg, var(--band) 0, transparent 420px) no-repeat, var(--bg);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -239,7 +238,7 @@ main:focus {
   border-radius: 999px;
   background: var(--surface);
   border: 1px solid var(--panel-edge);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), var(--shadow);
+  box-shadow: var(--shadow);
 }
 
 /* 内网老旧机型优先流畅度：去掉大面积 backdrop-filter 重绘开销，使用高不透明度面板 */
@@ -483,7 +482,7 @@ main:focus {
   background: var(--panel);
   border: 1px solid var(--panel-edge);
   border-radius: var(--radius-lg);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), var(--shadow);
+  box-shadow: var(--shadow);
   padding: 1.4rem 1.6rem;
   margin-bottom: 1.25rem;
   min-width: 0;
@@ -575,7 +574,7 @@ main:focus {
 
 .view {
   /* backwards：动画结束后不保留 transform，否则会成为页面内 fixed 浮层的定位参照 */
-  animation: view-in 0.12s ease-out backwards;
+  animation: view-in 0.24s var(--ease) backwards;
 }
 
 /* 整卷 100~200 题跳过视口外题卡的布局与绘制，老旧内网机滚动与勾选无掉帧 */
@@ -591,8 +590,8 @@ main:focus {
 
 @keyframes view-in {
   from {
-    opacity: 0.4;
-    transform: translateY(6px);
+    opacity: 0;
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -647,19 +646,18 @@ main:focus {
 }
 
 .btn:not(:disabled):active {
-  transform: translateY(1px);
+  transform: scale(0.97);
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #356cf5 0%, var(--primary) 100%);
+  background: var(--primary);
   color: var(--primary-ink);
-  box-shadow: 0 1px 2px rgba(20, 50, 140, 0.2), 0 8px 18px -10px var(--primary);
+  box-shadow: 0 1px 2px rgba(20, 50, 140, 0.18);
 }
 
 .btn-primary:hover:not(:disabled) {
   color: var(--primary-ink);
-  background: linear-gradient(180deg, #2b62f0 0%, var(--primary-hover) 100%);
-  box-shadow: 0 2px 4px rgba(20, 50, 140, 0.22), 0 10px 22px -10px var(--primary);
+  background: var(--primary-hover);
 }
 
 .btn-dark {
@@ -1675,9 +1673,10 @@ input[type="file"].input::file-selector-button:hover {
 
 .strip-top .big {
   font-family: var(--font-num);
-  font-size: 2.5rem;
+  font-size: 3.2rem;
   font-weight: 800;
   line-height: 1;
+  letter-spacing: -0.02em;
 }
 
 .strip-top .big small {
@@ -1716,7 +1715,7 @@ input[type="file"].input::file-selector-button:hover {
   min-width: 8px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 9px;
   background: var(--todo);
   overflow: hidden;
   cursor: pointer;
@@ -1827,7 +1826,7 @@ input[type="file"].input::file-selector-button:hover {
 
 .kpi .v {
   font-family: var(--font-num);
-  font-size: 1.75rem;
+  font-size: 2rem;
   font-weight: 800;
   line-height: 1.15;
 }
@@ -1872,12 +1871,13 @@ input[type="file"].input::file-selector-button:hover {
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.16s var(--spring);
 }
 
 .quick button:hover:not(:disabled) {
   border-color: var(--primary);
   box-shadow: var(--shadow);
+  transform: translateY(-1px);
 }
 
 .quick button:disabled {
@@ -2496,19 +2496,20 @@ input[type="file"].input::file-selector-button:hover {
   border-color: var(--primary-line);
 }
 
+/* 对错只在卡片左侧画一条色带，整卡保持白底，颜色留给选项本身（正确项绿、错选项红） */
 .question-card.is-right {
   border-color: var(--ok-border);
-  background: var(--ok-soft);
+  box-shadow: inset 4px 0 0 var(--ok), var(--shadow);
 }
 
 .question-card.is-wrong {
   border-color: var(--bad-border);
-  background: var(--bad-soft);
+  box-shadow: inset 4px 0 0 var(--bad), var(--shadow);
 }
 
 .question-card.is-pending {
   border-color: var(--warn-border);
-  background: var(--warn-soft);
+  box-shadow: inset 4px 0 0 var(--warn), var(--shadow);
 }
 
 .q-header {
@@ -2700,7 +2701,6 @@ input[type="file"].input::file-selector-button:hover {
 }
 
 .result-summary {
-  background: linear-gradient(160deg, var(--primary-soft), var(--panel) 65%);
   border-color: var(--primary-line);
   scroll-margin-top: calc(var(--sticky-top) + 1rem);
 }
@@ -3618,12 +3618,10 @@ kbd {
     color-scheme: dark;
 
     --bg: #0a1120;
-    --glow-a: rgba(70, 110, 255, 0.2);
-    --glow-b: rgba(30, 180, 170, 0.1);
-    --glow-c: rgba(130, 100, 255, 0.1);
+    --band: #111b33;
     --surface: #141e35;
-    --panel: rgba(22, 32, 56, 0.82);
-    --panel-edge: rgba(255, 255, 255, 0.06);
+    --panel: #141e35;
+    --panel-edge: #243250;
     --surface-2: #19243d;
     --surface-3: #22304c;
 
@@ -3672,6 +3670,7 @@ kbd {
   .seg button[aria-pressed="true"] {
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   }
+
 }
 
 /* 学习台练习题型与题量设置条 */
@@ -4015,8 +4014,104 @@ kbd {
   .topbar-inner,
   .card,
   .modal-card {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), var(--shadow);
+    box-shadow: var(--shadow);
   }
+}
+
+/* ---------- 微动效（风格 A） ----------
+   原则：只动 transform / opacity，一次性播放，不循环、不挡操作；开启「减少动态效果」时由下一节统一关掉。 */
+
+/* 进度增长：进度条和学习台分段条从左长到目标宽度 */
+.bar > i,
+.strip .s > i {
+  transform-origin: left center;
+  animation: grow-x 0.9s var(--ease) backwards;
+}
+
+.strip .s:nth-child(2) > i { animation-delay: 0.05s; }
+.strip .s:nth-child(3) > i { animation-delay: 0.1s; }
+.strip .s:nth-child(n + 4) > i { animation-delay: 0.15s; }
+
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* 卡片入场：学习台两栏的卡片依次上浮 */
+.home-main > .card,
+.home-side > .card {
+  animation: rise 0.45s var(--ease) backwards;
+}
+
+.home-main > .card:nth-child(2) { animation-delay: 0.06s; }
+.home-side > .card:nth-child(1) { animation-delay: 0.04s; }
+.home-side > .card:nth-child(2) { animation-delay: 0.1s; }
+.home-side > .card:nth-child(3) { animation-delay: 0.16s; }
+
+/* 近 7 天小柱图依次长出 */
+.kpi .chart rect {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: grow-y 0.5s var(--ease) backwards;
+}
+
+.kpi .chart rect:nth-child(2) { animation-delay: 0.04s; }
+.kpi .chart rect:nth-child(3) { animation-delay: 0.08s; }
+.kpi .chart rect:nth-child(4) { animation-delay: 0.12s; }
+.kpi .chart rect:nth-child(5) { animation-delay: 0.16s; }
+.kpi .chart rect:nth-child(6) { animation-delay: 0.2s; }
+.kpi .chart rect:nth-child(7) { animation-delay: 0.24s; }
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+/* 主操作「开始练习 / 继续上次练习」：悬停时一道光带扫过，箭头右移 */
+.resume {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.16s var(--spring);
+}
+
+.resume::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.2) 50%, transparent 65%);
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+
+.resume:hover::before {
+  transform: translateX(100%);
+  transition: transform 0.75s var(--ease);
+}
+
+.resume:active {
+  transform: scale(0.98);
+}
+
+.resume .go {
+  transition: transform 0.2s var(--ease);
+}
+
+.resume:hover .go {
+  transform: translateX(3px);
+}
+
+.quick button:not(:disabled):active,
+.q-option:has(input:not(:disabled)):active {
+  transform: scale(0.985);
 }
 
 /* ---------- 动效偏好 ---------- */
@@ -4030,6 +4125,7 @@ kbd {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
