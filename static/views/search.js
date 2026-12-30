@@ -74,7 +74,7 @@ function card(item, words) {
         ? h("span", { class: "hint" }, [item.outline_l1, item.outline_l2].filter(Boolean).join(" / ")) : null),
     h("p", { class: "search-stem" }, mark(item.stem, words)),
     choice ? h("ol", { class: "search-opts" }, options.map(([key, text]) =>
-      h("li", { class: item.answer.includes(key) ? "right" : null }, h("b", null, key), mark(text, words)))) : null,
+      h("li", { class: item.answer.includes(key) ? "right" : null }, h("b", null, key), h("span", null, mark(text, words))))) : null,
     h("p", { class: "search-answer" }, h("b", null, "正确答案："),
       choice ? item.answer : mark(item.answer, words)),
     h("div", { class: "search-src" }, h("b", null, "出处"),

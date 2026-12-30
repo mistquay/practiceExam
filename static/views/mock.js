@@ -54,10 +54,10 @@ export async function render(view, { navigate, query }) {
     h("h2", { class: "card-title", id: "mock-title" }, subjectIds.length ? "按所选文件模拟考试" : "按考试范围模拟考试"),
     h("p", { class: "plan-lead" }, "范围：", h("b", null, label), "。范围内的标黄必答题每次都会抽到，其余随机抽题；总分 100 分，60 分及格。",
       lifesaver && h("b", null, warning)),
-    h("div", { class: "kpis", style: "padding:0;margin-top:1rem;grid-template-columns:repeat(auto-fit,minmax(120px,1fr))" },
+    h("div", { class: "kpis mock-kpis" },
       TYPES.filter((t) => PLAN[t]).map((t) => h("div", { class: "kpi" }, h("span", { class: "k" }, t),
         h("span", { class: "v" }, counts[t], h("small", null, "题")),
-        h("span", { class: "d" }, `范围内共 ${inventory[t] || 0} 题`)))),
+        h("span", { class: "d" }, `范围内共 ${inventory[t] || 0}\u00a0题`)))),
     total < planned && total > 0
       ? h("p", { class: "alert alert-warning", style: "margin-top:1rem" }, `范围内题量不足 ${planned} 题，将按现有 ${total} 题组卷。`) : null,
     total === 0 ? h("p", { class: "alert alert-warning", style: "margin-top:1rem" }, "范围内没有可自动判分的题，请换个范围或用自定义组卷。") : null,

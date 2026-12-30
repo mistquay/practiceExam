@@ -4999,3 +4999,375 @@ mark.ai-unknown {
     transition: none;
   }
 }
+
+/* ---------- 手机端精修：窄屏表格排成卡片、文字不挤不断 ---------- */
+
+/* 首帧会话未确认时先不画顶栏（data-boot 见 index.html、app.js） */
+:root[data-boot] .topbar {
+  visibility: hidden;
+}
+
+/* 正文少出现一个字单独成行 */
+.q-stem,
+.q-option-text,
+.search-stem,
+.search-opts li,
+.cell-stem,
+.plan-lead,
+.trap-diff,
+.page-head p {
+  text-wrap: pretty;
+}
+
+/* 成绩卡「/ 100 分」不拆成几行 */
+.score-line .hint {
+  white-space: nowrap;
+}
+
+/* 学习台小字正确率原来只有 10px */
+.scope-accuracy {
+  font-size: 0.75rem;
+}
+
+/* 学习台进度带刻度：放不下时换行，不截成「配电…」 */
+.strip-scale span {
+  white-space: normal;
+  overflow: visible;
+}
+
+/* 模拟考试题型数字块（原内联样式） */
+.mock-kpis {
+  padding: 0;
+  margin-top: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+
+/* 平板：题库表文件名列被分类标签挤成窄条 */
+@media (min-width: 769px) and (max-width: 1080px) {
+  .bank-list .otable td.c-name {
+    min-width: 10em;
+  }
+
+  .bank-list .otable td.hide-s {
+    min-width: 7.5em;
+  }
+
+  .bank-list .otable .col-prog {
+    width: 22%;
+  }
+
+  .bank-list .otable .tag {
+    white-space: normal;
+  }
+}
+
+@media (max-width: 768px) {
+  .strip-scale {
+    flex-wrap: wrap;
+    gap: 2px 14px;
+  }
+
+  .strip-scale span {
+    flex: none !important;
+  }
+
+  /* 题库表：每个文件一张卡片。第一行文件名（下面是可点开的「含：…」），第二行题数、进度和操作 */
+  .bank-list .table-scroll {
+    overflow: visible;
+    margin: 0;
+    padding: 0;
+  }
+
+  .bank-list .otable,
+  .bank-list .otable tbody,
+  .bank-list .otable tr,
+  .bank-list .otable td {
+    display: block;
+  }
+
+  .bank-list .otable thead {
+    display: none;
+  }
+
+  .bank-list .otable td {
+    padding: 0;
+    border: 0;
+  }
+
+  .bank-list .otable td:first-child {
+    width: auto;
+  }
+
+  .bank-list .otable td.hide-s {
+    display: none;
+  }
+
+  .bank-list .otable tr.grp td {
+    padding: 16px 0 4px;
+  }
+
+  .bank-list .otable tbody tr:not(.grp):has(td + td) {
+    display: grid;
+    grid-template-columns: auto fit-content(40%) minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .bank-list .otable tbody tr:not(.grp):hover td {
+    background: none;
+  }
+
+  .bank-list .otable td.c-ck {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    align-self: start;
+    width: auto;
+    padding-top: 2px;
+  }
+
+  .bank-list .otable td.c-code {
+    grid-column: 2 / -1;
+    grid-row: 1;
+    font-size: 0.78rem;
+  }
+
+  .bank-list .otable td.c-code:empty {
+    display: none;
+  }
+
+  .bank-list .otable td.c-name {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+
+  .bank-list .otable td.c-cnt,
+  .bank-list .otable td.c-prog,
+  .bank-list .otable td.c-act {
+    grid-row: 3;
+    margin-top: 6px;
+  }
+
+  .bank-list .otable td.c-cnt {
+    grid-column: 2;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .bank-list .c-cnt .n {
+    white-space: nowrap;
+  }
+
+  .bank-list .otable td.c-prog {
+    grid-column: 3;
+  }
+
+  .bank-list .otable td.c-act {
+    grid-column: 4;
+  }
+
+  .bank-list .c-cnt .n::after {
+    content: "\00a0题";
+  }
+
+  .bank-list .c-cnt .sub {
+    display: inline-block;
+    margin: 0 0 0 0.4em;
+  }
+
+  .bank-list .c-cnt .sub::before {
+    content: "· ";
+  }
+
+  .bank-list .c-prog .num {
+    white-space: normal;
+  }
+
+  .bank-list .c-name .sub {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    margin-top: 4px;
+    cursor: pointer;
+  }
+
+  .bank-list .c-name .sub.open {
+    display: block;
+  }
+
+  .bank-list .otable tbody tr.special:not(.grp):has(td + td) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .bank-list .otable tr.special td:empty {
+    display: none;
+  }
+
+  /* 底部组合条盖住最后几行：有勾选时页面底部多留白 */
+  body:has(.dock.show) .container {
+    padding-bottom: 11rem;
+  }
+
+  /* 学习台文件表：第一行文件名和状态标签，第二行进度和操作 */
+  .otable-home,
+  .otable-home tbody,
+  .otable-home tr,
+  .otable-home td {
+    display: block;
+  }
+
+  .otable-home thead {
+    display: none;
+  }
+
+  .otable-home td {
+    padding: 0;
+    border: 0;
+  }
+
+  .otable-home tr.grp td {
+    padding: 16px 0 4px;
+  }
+
+  .otable-home tbody tr:not(.grp):has(td + td) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .otable-home tbody tr:not(.grp):hover td {
+    background: none;
+  }
+
+  .otable-home td:first-child {
+    grid-column: 1 / -1;
+    width: auto;
+    margin-bottom: 4px;
+  }
+
+  .otable-home td:not(:first-child) {
+    white-space: normal;
+  }
+
+  .resume small {
+    white-space: normal;
+    overflow: visible;
+  }
+
+  .otable-home .scope-accuracy {
+    display: inline;
+    margin-left: 0.6em;
+  }
+
+  /* 错题本、练习记录、考试记录：窄屏每条一张卡片，题干或考试名占满一行，其余信息排在下面，不用横滑 */
+  .table-wrap:has(.table-cards) {
+    overflow: visible;
+  }
+
+  .table-cards,
+  .table-cards tbody {
+    display: block;
+  }
+
+  .table-cards thead {
+    display: none;
+  }
+
+  .table-cards tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 0.8rem 0.9rem;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .table-cards tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .table-cards tbody tr:hover td {
+    background: none;
+  }
+
+  .table-cards td {
+    display: block;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    font-size: 0.84rem;
+    color: var(--text-soft);
+  }
+
+  .table-cards td.c-main {
+    flex: 1 0 100%;
+    font-size: 0.95rem;
+    color: var(--text);
+  }
+
+  .table-cards td.c-main .cell-stem {
+    min-width: 0;
+    max-width: none;
+  }
+
+  .table-cards td.c-act {
+    margin-left: auto;
+  }
+
+  .table-cards td.c-hide {
+    display: none;
+  }
+
+  .table-cards td[data-label]::before {
+    content: attr(data-label) "：";
+    color: var(--muted);
+  }
+
+  .table-cards .actions-inline {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px) {
+  /* 模拟考试题型块：每种题型一行，题数和「范围内共 N 题」并排 */
+  .mock-kpis {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .mock-kpis .kpi {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    padding: 10px 14px;
+  }
+
+  .mock-kpis .kpi .v {
+    font-size: 1.5rem;
+  }
+
+  .mock-kpis .kpi .d {
+    margin-left: auto;
+  }
+
+  /* 「开始考试 · 100 题 / 60 分钟」字号调大后放不下时换行，不撑出屏幕 */
+  .actions .btn-lg {
+    white-space: normal;
+  }
+
+  /* 成绩页逐题结果是卡片套卡片，收紧内边距给选项文字留出宽度 */
+  .card .question-card {
+    padding: 0.9rem 0.8rem;
+  }
+
+  .q-option {
+    gap: 0.6rem;
+    padding: 0.65rem 0.75rem;
+  }
+}

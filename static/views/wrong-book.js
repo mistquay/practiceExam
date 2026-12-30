@@ -90,18 +90,19 @@ export async function render(view, { navigate }) {
       h("div", { class: "wrong-list" }, dataTable(
         [
           // 窄屏只留题干和「移除」两列，题型、次数等收进题干下方一行
-          { title: "题干", render: (r) => [h("div", { class: "cell-stem" }, r.stem || r.stable_id),
+          { title: "题干", card: "main", render: (r) => [h("div", { class: "cell-stem" }, r.stem || r.stable_id),
             h("div", { class: "wrong-meta" }, `${r.qtype || ""} · 错 ${r.wrong_count} 次 · 连对 ${streak(r)}`)] },
-          { title: "题型", key: "qtype" },
-          { title: "错误次数", key: "wrong_count" },
-          { title: "最近答错", render: (r) => fmtDateTime(r.last_wrong_at) },
-          { title: "连续答对", render: streak },
-          { title: "操作", render: (r) => h("div", { class: "actions-inline" },
+          { title: "题型", key: "qtype", card: "hide" },
+          { title: "错误次数", key: "wrong_count", card: "hide" },
+          { title: "最近答错", render: (r) => fmtDateTime(r.last_wrong_at), card: "hide" },
+          { title: "连续答对", render: streak, card: "hide" },
+          { title: "操作", card: "act", render: (r) => h("div", { class: "actions-inline" },
             askAiButton(r.stable_id, () => ({ kind: "wrong", choice: r.last_answer || "" })),
             h("button", { class: "btn btn-ghost btn-sm", onclick: (e) => remove(r, e.currentTarget) }, "移除")) },
         ],
         rows,
-        "错题本为空"
+        "错题本为空",
+        { cards: true }
       ))
     );
   }

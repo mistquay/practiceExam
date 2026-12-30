@@ -31,9 +31,9 @@ export async function render(view) {
         dataTable(
           [
             { title: "时间", render: (r) => fmtDateTime(r.answered_at) },
-            { title: "题干", render: (r) => h("div", { class: "cell-stem" }, r.stem || r.stable_id) },
+            { title: "题干", card: "main", render: (r) => h("div", { class: "cell-stem" }, r.stem || r.stable_id) },
             { title: "题型", key: "qtype" },
-            { title: "我的作答", render: (r) => answerText(r) },
+            { title: "我的作答", card: "label", render: (r) => answerText(r) },
             {
               title: "结果",
               render: (r) =>
@@ -47,7 +47,8 @@ export async function render(view) {
             aiVisible() ? { title: "", render: (r) => askAiButton(r.stable_id, () => ({ kind: "records", choice: r.user_answer || "" })) } : null,
           ].filter(Boolean),
           rows,
-          "暂无练习记录"
+          "暂无练习记录",
+          { cards: true }
         )
       );
       const total = data && typeof data.total === "number" ? data.total : null;

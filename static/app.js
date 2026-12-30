@@ -141,7 +141,11 @@ function syncNavActive(path) {
   });
 }
 
+// 首帧的 data-boot 让顶栏先隐身（见 index.html），会话有了结论再显示
+const booted = () => document.documentElement.removeAttribute("data-boot");
+
 function renderChrome() {
+  booted();
   const user = getUser();
   if (!user) {
     chromeUserKey = "";
@@ -279,6 +283,7 @@ async function render() {
   const found = match(path);
   if (!found) {
     document.documentElement.toggleAttribute("data-auth", !getUser());
+    booted();
     mount(root, errorBox(`页面不存在：${path}`));
     return;
   }
@@ -291,6 +296,7 @@ async function render() {
   const canFastPass = !route.public && !route.admin && sessionReady && !!getUser();
 
   if (route.public) {
+    booted();
     chromeUserKey = "";
     clearSession();
     mount(navEl);

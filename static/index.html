@@ -19,6 +19,8 @@
       try { if (localStorage.getItem("practice-exam:nav-position") === "side") document.documentElement.dataset.nav = "side"; } catch (e) {}
       // 登录、注册页不显示导航（与 app.js 的 data-auth 一致），首帧就隐藏，避免闪一下空导航
       if (/^#\/(login|register)(\?|$)/.test(location.hash)) document.documentElement.dataset.auth = "";
+      // 会话确认前先不画顶栏：未登录直接开内部页时，跳登录页前不会闪一下顶栏（app.js 确认后去掉）
+      document.documentElement.dataset.boot = "";
     </script>
   </head>
   <body>

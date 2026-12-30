@@ -16,13 +16,14 @@ export async function render(view) {
       body,
       dataTable(
         [
-          { title: "考试", render: (r) => r.name || r.template_name || `#${r.id}` },
+          { title: "考试", card: "main", render: (r) => r.name || r.template_name || `#${r.id}` },
           { title: "类型", render: (r) => r.exam_mode === "self_service" ? "模拟考试" : TYPES[r.paper_type] || r.paper_type || "—" },
-          { title: "开始", render: (r) => fmtDateTime(r.started_at) },
-          { title: "交卷", render: (r) => fmtDateTime(r.submitted_at) },
+          { title: "开始", card: "label", render: (r) => fmtDateTime(r.started_at) },
+          { title: "交卷", card: "label", render: (r) => fmtDateTime(r.submitted_at) },
           { title: "状态", render: (r) => r.exam_mode === "self_service" && r.status === "pending_review" ? "待评分" : STATUS[r.status] || r.status || "—" },
           {
             title: "得分",
+            card: "label",
             render: (r) => [
               r.score != null ? `${r.score} / ${r.total_score ?? "—"}` : "—",
               r.lifesaver_failed ? h("span", { class: "badge badge-bad", style: "margin-left:6px" }, "保命题失分") : null,
@@ -39,12 +40,14 @@ export async function render(view) {
           },
           {
             title: "",
+            card: "act",
             render: (r) =>
               h("a", { href: `#/exam/${r.id}`, class: "btn btn-ghost btn-sm" }, r.status === "in_progress" ? "继续作答" : "查看"),
           },
         ],
         rows,
-        "暂无考试记录"
+        "暂无考试记录",
+        { cards: true }
       )
     );
   } catch (err) {

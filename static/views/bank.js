@@ -146,17 +146,19 @@ export async function render(view, { navigate }) {
       { selected: selected.has(s.id), from: e.currentTarget }) }, s.name);
     const go = () => navigate(practicePath({ bankId, subjectIds: [s.id] },
       v.practiced >= v.n ? { source: "all", order: "random", count: 20 } : { source: "unpracticed", count: 20 }));
+    // 单元格类名供窄屏排成两行卡片（见 style.css「题库表窄屏」）；没有编号就留空，不放「—」占位
     return h("tr", null,
-      h("td", null, h("label", { class: "ck" }, box)),
-      h("td", { class: "num code" }, s.code || "—"),
-      h("td", null, open,
-        s.outlines.length ? h("small", { class: "sub" }, "含：", s.outlines.slice(0, 3).map(([o, n]) => `${o} ${n}`).join(" · "),
-          s.outlines.length > 3 ? ` 等 ${s.outlines.length} 项` : "") : null),
+      h("td", { class: "c-ck" }, h("label", { class: "ck" }, box)),
+      h("td", { class: "num code c-code" }, s.code || ""),
+      h("td", { class: "c-name" }, open,
+        s.outlines.length ? h("small", { class: "sub", onclick: (e) => e.currentTarget.classList.toggle("open") }, "含：",
+          s.outlines.slice(0, 3).map(([o, n]) => `${o} ${n}`).join(" · "),
+          s.outlines.length > 3 ? ` 等\u00a0${s.outlines.length}\u00a0项` : "") : null),
       h("td", { class: "hide-s" }, h("span", { class: "tag" }, s.domain && s.category === "专业安规" ? s.domain : s.category)),
-      h("td", { class: "r num" }, s.total, s.protected ? h("small", { class: "sub" }, `保命 ${s.protected}`) : null),
-      h("td", null, h("div", { class: "prog" }, h("div", { class: `bar ${st}` }, h("i", { style: `width:${v.n ? v.practiced / v.n * 100 : 0}%` })),
+      h("td", { class: "r num c-cnt" }, h("span", { class: "n" }, s.total), s.protected ? h("small", { class: "sub" }, `保命 ${s.protected}`) : null),
+      h("td", { class: "c-prog" }, h("div", { class: "prog" }, h("div", { class: `bar ${st}` }, h("i", { style: `width:${v.n ? v.practiced / v.n * 100 : 0}%` })),
         h("span", { class: "num" }, v.practiced ? `${STATE_TEXT[st]} ${v.practiced}/${v.n}` : "未开始"))),
-      h("td", { class: "r" }, h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: go },
+      h("td", { class: "r c-act" }, h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: go },
         v.practiced === 0 ? "练习" : v.practiced >= v.n ? "复习" : "继续")));
   }
 
@@ -172,7 +174,7 @@ export async function render(view, { navigate }) {
     }
     return [
       h("tr", { class: "grp" }, h("td", { colspan: 7 }, "专项（不另计题量）")),
-      h("tr", null, h("td", null), h("td", null), h("td", { colspan: 3 }, h("span", { class: "nm" }, "保命题"), " · 本范围内 ", cnt, " 题"),
+      h("tr", { class: "special" }, h("td", null), h("td", null), h("td", { colspan: 3 }, h("span", { class: "nm" }, "保命题"), " · 本范围内 ", cnt, "\u00a0题"),
         h("td", null), h("td", { class: "r" }, btn)),
     ];
   }
