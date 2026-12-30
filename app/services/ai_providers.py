@@ -34,6 +34,15 @@ def protocol(provider: str) -> str:
     return "anthropic" if provider == "anthropic" else "openai"
 
 
+# 要求历史回答带回思考内容（reasoning_content）的厂商：DeepSeek 带工具时缺了返回 400（官方文档写明）；
+# Kimi K3 始终保留历史思考、智谱 GLM-5.4 起默认保留，文档要求原样带回（未写缺了是否报错）；豆包未查到，按同样处理。
+FOLD_HISTORY = {"deepseek", "kimi", "zhipu", "doubao"}
+
+
+def fold_history(provider: str) -> bool:
+    return provider in FOLD_HISTORY
+
+
 def _effort(key: str, level: str) -> dict:
     return {key: level}
 

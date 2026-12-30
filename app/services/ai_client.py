@@ -218,7 +218,7 @@ async def _sse(resp: httpx.Response) -> AsyncIterator[dict[str, Any]]:
 
 async def _read_openai(resp: httpx.Response, state: dict[str, Any]) -> AsyncIterator[tuple[str, Any]]:
     think = _ThinkFilter()
-    calls: dict[int, dict[str, str]] = {}
+    calls: dict[int, dict[str, Any]] = {}
     async for chunk in _sse(resp):
         if chunk.get("error"):
             raise _error("server")
@@ -242,6 +242,8 @@ async def _read_openai(resp: httpx.Response, state: dict[str, Any]) -> AsyncIter
                 slot["id"] = tc.get("id") or slot["id"]
                 slot["name"] += fn.get("name") or ""
                 slot["arguments"] += fn.get("arguments") or ""
+                if tc.get("extra_content"):  # Gemini 3 的 thought_signature 在这里，同一轮回传时要原样带回
+                    slot["extra_content"] = tc["extra_content"]
             if choice.get("finish_reason"):
                 state["finish"] = choice["finish_reason"]
     state["tool_calls"] = [c for _, c in sorted(calls.items()) if c["name"]]
@@ -372,7 +374,8 @@ def _assistant_message(anthropic: bool, state: dict[str, Any]) -> dict[str, Any]
     msg: dict[str, Any] = {"role": "assistant", "content": state["text"] or None}
     if state["tool_calls"]:
         msg["tool_calls"] = [{"id": c["id"] or f"call_{i}", "type": "function",
-                              "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}}
+                              "function": {"name": c["name"], "arguments": c["arguments"] or "{}"},
+                              **({"extra_content": c["extra_content"]} if c.get("extra_content") else {})}
                              for i, c in enumerate(state["tool_calls"])]
     if state["reasoning"]:
         msg["reasoning_content"] = state["reasoning"]

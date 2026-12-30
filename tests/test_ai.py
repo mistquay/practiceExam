@@ -39,6 +39,8 @@ class Upstream:
         self.reject_effort = False
         self.tool_first = False
         self.status = 200
+        self.strict_reasoning = False  # 学 DeepSeek：带工具时任何一条 assistant 消息缺 reasoning_content 就 400
+        self.rejected = 0
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/models"):
@@ -51,10 +53,16 @@ class Upstream:
             return httpx.Response(self.status, json={"error": {"message": "upstream secret detail"}})
         if self.reject_effort and "reasoning_effort" in body:
             return httpx.Response(400, json={"error": {"message": "reasoning_effort not supported"}})
+        if self.strict_reasoning and body.get("tools") and any(
+                m["role"] == "assistant" and not m.get("reasoning_content") for m in body["messages"]):
+            self.rejected += 1
+            return httpx.Response(400, json={"error": {"message": "Missing reasoning_content in assistant message"}})
         if body.get("tools") and (self.tool_first or "ping" in json.dumps(body["messages"], ensure_ascii=False)) \
                 and not any(m.get("role") == "tool" for m in body["messages"]):
             name = "ping" if body["tools"][0]["function"]["name"] == "ping" else "my_progress"
-            content = sse({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": name, "arguments": ""}}]}}]},
+            content = sse({"choices": [{"delta": {"reasoning_content": "先查数据"}}]},
+                          {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": name, "arguments": ""},
+                                                                  "extra_content": {"google": {"thought_signature": "sig1"}}}]}}]},
                           {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{}"}}]}, "finish_reason": "tool_calls"}]})
         else:
             content = sse({"choices": [{"delta": {"reasoning_content": "想一想"}}]},
@@ -308,6 +316,28 @@ def test_tool_round(env, clients):
     last = env["up"].requests[-1]["messages"]
     tool_msg = [m for m in last if m["role"] == "tool"][0]
     assert tool_msg["content"].startswith("<<<DATA") and "已练题数" in tool_msg["content"]
+    call = [m for m in last if m["role"] == "assistant"][0]
+    assert call["reasoning_content"] == "先查数据"  # 同一轮工具往返回传思考内容
+    assert call["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "sig1"}}  # Gemini 的签名原样带回
+
+
+def test_reasoning_history_folded(env, clients):
+    """DeepSeek 等：带工具时历史回答缺思考内容会 400。历史改成文字放进本次提问，第二问起工具照常、不退档。"""
+    admin, u1, _ = clients
+    assert admin.put("/api/admin/ai/source", json={**SITE, "provider": "deepseek"}).status_code == 200
+    admin.put("/api/admin/ai/settings", json={"open_to_users": True, "allow_own": False, "per_user_daily": 30, "site_daily": 600})
+    up = env["up"]
+    up.strict_reasoning = up.tool_first = True
+    sid = a_question(env["db"])
+    for question in ("讲解这题", "依据哪一条"):
+        evs = events(u1.post("/api/ai/chat", json={"message": question, "stable_id": sid}).text)
+        assert ("tool", {"name": "my_progress"}) in evs and evs[-1][1]["status"] == "done", evs
+    assert up.rejected == 0
+    sent = up.requests[-1]["messages"]
+    assert [m["role"] for m in sent] == ["system", "user", "assistant", "tool"]
+    assert sent[1]["content"].startswith("（此前的对话，供参考）\n我：讲解这题") and sent[1]["content"].endswith("依据哪一条")
+    src = admin.get("/api/admin/ai").json()["source"]
+    assert src["tools"] is not False and src["thinking_used"] in (None, "medium")
 
 
 def test_grounding_counts_tool_results(env, clients, monkeypatch):

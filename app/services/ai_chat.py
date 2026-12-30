@@ -16,6 +16,7 @@ import anyio
 from starlette.concurrency import run_in_threadpool
 
 from app.services import ai_client, ai_config, ai_context
+from app.services.ai_providers import fold_history
 from app.services.db import read_conn, write_tx
 from app.services.errors import ApiError, bad_request, not_found
 from app.services.util import now_iso
@@ -140,6 +141,11 @@ def _prepare(user, body: dict[str, Any]) -> dict[str, Any]:
             messages[-1]["content"] += "\n\n" + content
         else:
             messages.append({"role": role, "content": content})
+    if fold_history(src["provider"]) and len(messages) > 1:
+        # 这几家要求历史回答原样带回思考内容（DeepSeek 带工具时缺了直接 400），而思考不入库：
+        # 以前的问答改成文字放进本次提问，不再以 assistant 消息出现；本轮内的工具往返照常回传思考内容
+        past = "\n\n".join(f"{'我' if m['role'] == 'user' else 'AI'}：{m['content']}" for m in messages[:-1])
+        messages = [{"role": "user", "content": f"（此前的对话，供参考）\n{past}\n\n（现在的问题）\n{messages[-1]['content']}"}]
     return {"user_id": user["id"], "conversation_id": conv["id"], "src": src, "key": key, "kind": picked["active"],
             "label": picked["label"], "system": system, "data": data, "messages": messages, "tools_on": tools_on,
             "has_basis": bool(row is not None and (row["basis"] or row["analysis"])), "is_admin_site": picked["active"] == "site"}
@@ -163,13 +169,14 @@ def _finish(p: dict[str, Any], text: str, status: str, state: dict[str, Any], gr
                     (p["conversation_id"], content, status, json.dumps(grounding, ensure_ascii=False) if grounding else None,
                      p["kind"], p["src"]["model"], state.get("used"), usage[0], usage[1], at)).lastrowid
                 conn.execute("UPDATE ai_conversations SET updated_at = ? WHERE id = ?", (at, p["conversation_id"]))
-        if state.get("ladder") is not None:
+        first = p.get("first")  # 只按第一轮记退档：工具往返后的轮次被拒不代表这个模型不支持
+        if first:
             level = p["src"]["thinking"]
             known = p["src"]["capabilities"].get("thinking", {}).get(level, {}).get("index")
             patch: dict[str, Any] = {}
-            if known != state["ladder"]:
-                patch["thinking"] = {level: {"index": state["ladder"], "used": state["used"]}}
-            if p["tools_on"] and not state.get("tools_ok"):
+            if known != first["ladder"]:
+                patch["thinking"] = {level: {"index": first["ladder"], "used": first["used"]}}
+            if p["tools_on"] and not first["tools_ok"]:
                 patch["tools"] = False
             if patch:
                 ai_config.save_capabilities(conn, p["src"]["owner"], p["src"], patch)
@@ -226,6 +233,8 @@ async def _events(p: dict[str, Any]) -> AsyncIterator[bytes]:
                         if kind == "text":
                             text += piece
                         await queue.put((kind, piece))
+                    if round_no == 0:
+                        p["first"] = {"ladder": state["ladder"], "used": state["used"], "tools_ok": state["tools_ok"]}
                     if not state.get("tool_calls") or tools is None:
                         break
                     messages.append(state["assistant"])
