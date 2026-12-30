@@ -20,6 +20,8 @@ export async function render(view, { navigate, query }) {
   let data;
   try { data = await loadProfile(); } catch (err) { mount(view, errorBox(err)); return; }
   const subjectIds = query.getAll("subject_ids").map(Number).filter(Boolean);
+  const lifesaver = query.get("lifesaver") !== "0";
+  const warning = "保命题答错或未作答，整卷记 0 分。";
   const scope = subjectIds.length
     ? { bankId: data.bank_id, subjectIds }
     : myScope(data);
@@ -51,7 +53,7 @@ export async function render(view, { navigate, query }) {
   mount(quick,
     h("h2", { class: "card-title", id: "mock-title" }, subjectIds.length ? "按所选文件模拟考试" : "按考试范围模拟考试"),
     h("p", { class: "plan-lead" }, "范围：", h("b", null, label), "。范围内的标黄必答题每次都会抽到，其余随机抽题；总分 100 分，60 分及格。",
-      h("b", null, "保命题答错或未作答，整卷记 0 分。")),
+      lifesaver && h("b", null, warning)),
     h("div", { class: "kpis", style: "padding:0;margin-top:1rem;grid-template-columns:repeat(auto-fit,minmax(120px,1fr))" },
       TYPES.filter((t) => PLAN[t]).map((t) => h("div", { class: "kpi" }, h("span", { class: "k" }, t),
         h("span", { class: "v" }, counts[t], h("small", null, "题")),
@@ -63,11 +65,13 @@ export async function render(view, { navigate, query }) {
       subjectIds.length ? h("a", { class: "btn btn-ghost", href: "#/mock" }, "改为按考试范围") : null));
 
   async function begin() {
-    if (!(await confirmDialog({ title: "开始模拟考试", confirmText: "开始考试", message: `开始模拟考试？共 ${total} 题，限时 ${DURATION} 分钟。\n保命题答错或未作答，整卷记 0 分。` }))) return;
+    const message = `开始模拟考试？共 ${total} 题，限时 ${DURATION} 分钟。`;
+    if (!(await confirmDialog({ title: "开始模拟考试", confirmText: "开始考试",
+      message: lifesaver ? message + "\n" + warning : message }))) return;
     start.disabled = true;
     try {
       const { data: res } = await requestWithMeta("POST", "/api/self-tests/start",
-        { body: { ...scopeParams(scope), counts, duration_min: DURATION, lifesaver_rule: true } });
+        { body: { ...scopeParams(scope), counts, duration_min: DURATION, lifesaver_rule: lifesaver } });
       invalidateCache("overview:");
       navigate(`/exam/${res.attempt_id}`);
     } catch (err) { toastError(err); start.disabled = false; }

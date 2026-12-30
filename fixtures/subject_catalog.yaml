@@ -5,6 +5,13 @@
 # order 是展示顺序；domain: true 表示该类按「领域」再分组（取名称第一个「-」之前的部分）。
 version: 2
 categories:
+  - {name: 外包·隐患题库（各专业必看）, order: 5, match: ["^隐患题库$"]}
+  - {name: 外包·工作负责人,     order: 6, match: ["^工作负责人-"]}
+  - {name: 外包·一般人员,       order: 7, match: ["^一般人员-"]}
+  - {name: 外包·监理人员,       order: 8, match: ["^监理人员-"]}
+  - {name: 外包·勘查设计,       order: 9, match: ["^勘查设计-"]}
+  - {name: 外包·特种设备驾驶员, order: 10, match: ["^特种设备驾驶员-"]}
+  - {name: 外包·巡检,           order: 11, match: ["^外包巡检$"]}
   - {name: 事故警示,   order: 4, match: ["^近\\d+年"]}
   - {name: 方针与法规, order: 1, match: ["习总书记", "国家有关", "安全生产法", "刑法", "劳动法", "许可条例", "调查处理条例"]}
   - {name: 年度部署,   order: 3, match: ["^20\\d\\d年", "工作部署"]}

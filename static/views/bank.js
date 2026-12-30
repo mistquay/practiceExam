@@ -4,6 +4,7 @@ import { getCatalog } from "../api/catalog.js";
 import { fetchPracticeFilters } from "../api/practice.js";
 import { getDimension } from "../api/banks.js";
 import { loadProfile, cachedProfile, profileLabel, specialtyName } from "../state/profile.js";
+import { getUser } from "../state/session.js";
 import { peekCache } from "../state/cache.js";
 import { createSubjectDrawer } from "../components/subject-drawer.js";
 import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
@@ -11,7 +12,11 @@ import { scopeParams, myScope, practicePath, mockPath } from "../components/scop
 import { renderPracticePicker } from "./practice-picker.js";
 import { h, mount, loading, errorBox } from "../components/dom.js";
 
-const CATEGORY_ORDER = ["方针与法规", "公司制度", "年度部署", "事故警示", "专业安规"];
+const CATEGORY_ORDER = [
+  "外包·隐患题库（各专业必看）", "外包·工作负责人", "外包·一般人员", "外包·监理人员",
+  "外包·勘查设计", "外包·特种设备驾驶员", "外包·巡检",
+  "方针与法规", "公司制度", "年度部署", "事故警示", "专业安规",
+];
 
 export async function render(view, { navigate }) {
   const warm = cachedProfile();
@@ -27,15 +32,20 @@ export async function render(view, { navigate }) {
   const mine = catalog.subjects.filter((s) => s.in_scope);
   const other = catalog.subjects.filter((s) => !s.in_scope);
   const state = { tab: scope ? "mine" : "other", q: "" };
-  const selected = new Set();
   const byId = new Map(catalog.subjects.map((s) => [s.id, s]));
+  const selectionKey = `bank-selected:${getUser().id}:${bankId}`;
+  const selected = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem(selectionKey) || "[]");
+    for (const id of saved) if (byId.has(id)) selected.add(id);
+  } catch { /* 无存储时仍可选题 */ }
 
   const tbody = h("tbody");
   const dockTitle = h("b");
   const dockNames = h("small");
   const dockBtns = [
     h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => { selected.clear(); drawRows(); drawDock(); } }, "清空"),
-    h("button", { type: "button", class: "btn btn-outline", onclick: () => navigate(mockPath(selScope())) }, "按所选组卷"),
+    h("button", { type: "button", class: "btn btn-outline", onclick: startMock }, "按所选组卷"),
     h("button", { type: "button", class: "btn btn-primary", onclick: () => navigate(practicePath(selScope(), { count: 20 })) }, "组合练习"),
   ];
   const dock = h("div", { class: "dock", role: "region", "aria-label": "已选题库文件", "aria-hidden": "true" },
@@ -77,7 +87,10 @@ export async function render(view, { navigate }) {
   // 浮层挂到 body：页面容器的入场动画会成为 fixed 元素的定位参照，且不能盖住顶栏
   const overlays = [dock, ...drawer.elements];
   document.body.append(...overlays);
+  let dockRequest = 0;
+  let dockTimer = null;
   drawRows();
+  drawDock();
 
   function scopeLine() {
     if (!scope) {
@@ -166,9 +179,17 @@ export async function render(view, { navigate }) {
     return { bankId, subjectIds: [...selected] };
   }
 
-  let dockRequest = 0;
-  let dockTimer = null;
-  async function drawDock() {
+  function startMock() {
+    const scope = selScope();
+    let path = mockPath(scope);
+    if (scope.subjectIds.length && scope.subjectIds.every((id) => byId.get(id).category.startsWith("外包·"))) {
+      path += path.includes("?") ? "&lifesaver=0" : "?lifesaver=0";
+    }
+    navigate(path);
+  }
+
+  function drawDock() {
+    try { localStorage.setItem(selectionKey, JSON.stringify([...selected])); } catch { /* 存储不可用 */ }
     const show = selected.size > 0;
     dock.classList.toggle("show", show);
     dock.setAttribute("aria-hidden", String(!show));

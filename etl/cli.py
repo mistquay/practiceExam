@@ -2,12 +2,14 @@
 
   python -m etl import --source 2026-11-12 --version 2026-11 [--dry-run] [--load] [--verify-rar]
   python -m etl import --version legacy [--source archive/questions.db] [--load]
+  python -m etl outsourcing --bank 2026-11 --xlsx <路径> [--load | --rollback]
   python -m etl gen-fixtures --source 2026-11-12 --version 2026-11
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import shutil
 import subprocess
 import sys
@@ -153,11 +155,30 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--report-dir", default=str(DEFAULT_REPORT_DIR), help="报告输出目录，默认 data/")
     imp.add_argument("--verify-rar", action="store_true", help="解压 RAR 到临时目录比对 MD5（不作数据源）")
 
+    outsourcing = sub.add_parser("outsourcing", help="预览外包安规题库，可选追加或回退")
+    outsourcing.add_argument("--bank", required=True, help="目标题库版本代码，如 2026-11")
+    outsourcing.add_argument("--xlsx", type=Path, help="外包题库工作簿，回退时可省略")
+    outsourcing.add_argument("--db", help="数据库路径，默认 EXAM_DB_PATH 或 data/exam.db")
+    action = outsourcing.add_mutually_exclusive_group()
+    action.add_argument("--load", action="store_true", help="追加到启用版本")
+    action.add_argument("--rollback", action="store_true", help="撤回本版本的外包题库")
+
     gen = sub.add_parser("gen-fixtures", help="按规则重算并写出 fixtures/paper_templates.yaml 与 golden")
     gen.add_argument("--source", required=True)
     gen.add_argument("--version", required=True)
 
     args = parser.parse_args(argv)
+    if args.command == "outsourcing":
+        from etl.outsourcing import run
+
+        if not args.rollback and not args.xlsx:
+            outsourcing.error("预览或追加外包题库需要 --xlsx")
+        try:
+            stats = run(resolve_db_path(args.db), args.bank, args.xlsx, load=args.load, rollback=args.rollback)
+        except ValueError as exc:
+            outsourcing.error(str(exc))
+        print(json.dumps(stats, ensure_ascii=False, indent=2))
+        return 0
     if args.command == "gen-fixtures":
         run_gen_fixtures(_resolve(args.source), args.version)
         return 0
