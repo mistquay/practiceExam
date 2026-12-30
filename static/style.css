@@ -3671,6 +3671,10 @@ kbd {
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   }
 
+  /* 写在文末角色样式之前，提高一级权重才能盖过去 */
+  .mascot .m-cable {
+    stroke: #8b98b4;
+  }
 }
 
 /* 学习台练习题型与题量设置条 */
@@ -4224,6 +4228,208 @@ kbd {
   from {
     opacity: 0;
     transform: scale(0.6);
+  }
+}
+
+/* ---------- 注册页与角色「小插」 ---------- */
+
+.register-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+  gap: 32px;
+  align-items: center;
+  max-width: 980px;
+  margin: 2rem auto;
+}
+
+.register-wrap .register-card {
+  max-width: none;
+  margin: 0;
+}
+
+.reg-title {
+  margin: 0 0 0.25rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.reg-line {
+  margin: 0 0 1rem;
+  color: var(--text-soft);
+}
+
+.reg-tips {
+  margin: 0 0 1.2rem;
+  padding-left: 1.2em;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.reg-tips li::marker {
+  color: var(--primary);
+}
+
+.input.shake {
+  border-color: var(--bad);
+  animation: shake 0.36s var(--ease);
+}
+
+.m-stage {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  padding: 76px 12px 12px;
+}
+
+.m-stage::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 84px;
+  width: 226px;
+  height: 226px;
+  margin-left: -113px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+}
+
+.mascot {
+  width: 230px;
+  height: 230px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.m-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.m-name {
+  margin: 4px 0 0;
+  font-weight: 700;
+  text-align: center;
+}
+
+.m-name small {
+  display: block;
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.m-bubble {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  max-width: min(300px, 92%);
+  padding: 10px 14px;
+  border: 1px solid var(--panel-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  font-weight: 600;
+  text-align: center;
+  opacity: 0;
+  transform: translate(-50%, 6px) scale(0.96);
+  transition: opacity 0.2s ease, transform 0.25s var(--spring);
+  pointer-events: none;
+}
+
+.m-bubble.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.m-shell { fill: var(--primary); }
+.m-face { fill: #eaf0ff; }
+.m-prongs rect { fill: #b8c3d8; }
+.m-cable { fill: none; stroke: #2a3550; stroke-width: 5; stroke-linecap: round; }
+.m-svg .eyes { fill: #0d1630; }
+.m-svg .eyes path,
+.m-svg .mouth { fill: none; stroke: #0d1630; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.m-svg .hi { fill: #fff; }
+.m-svg .mo-o { fill: #0d1630; stroke: none; }
+.m-svg .cheek { fill: #ff9db0; opacity: 0.7; transition: opacity 0.2s; }
+.m-sweat { fill: #7cc8ff; }
+.m-zzz text { font: 800 18px var(--font-num); fill: var(--muted); }
+.m-spark path { fill: none; stroke: #f5b400; stroke-width: 3; stroke-linecap: round; }
+.m-shadow { fill: var(--text); opacity: 0.1; }
+.mascot:hover .m-shell { fill: var(--primary-hover); }
+
+/* 状态决定显示哪些部件 */
+.m-svg :is(.eyes, .mouth, .m-sweat, .m-zzz, .m-spark) { display: none; }
+.mascot:is([data-state="hello"], [data-state="wait"]) :is(.e-open, .mo-smile),
+.mascot[data-state="busy"] :is(.e-open, .mo-o, .m-sweat, .m-spark),
+.mascot[data-state="nap"] :is(.e-closed, .mo-flat, .m-zzz),
+.mascot[data-state="tired"] :is(.e-happy, .mo-flat, .m-sweat),
+.mascot[data-state="shy"] :is(.e-happy, .mo-smile),
+.mascot[data-state="oops"] :is(.e-oops, .mo-o),
+.mascot.poke .m-spark { display: inline; }
+
+.m-svg :is(.m-body, .m-sweat, .m-zzz text, .m-spark path, .eyes) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.m-svg .m-body { transform-origin: 50% 100%; }
+.mascot:is([data-state="hello"], [data-state="wait"]) .m-body { animation: m-bob 3.2s ease-in-out infinite; }
+.mascot:is([data-state="hello"], [data-state="wait"]) .e-open { animation: m-blink 4.4s infinite; }
+.mascot[data-state="wait"] .eyes { translate: 3px 0; }
+.mascot[data-state="busy"] .m-body { animation: m-bob 0.55s ease-in-out infinite; }
+.mascot[data-state="busy"] .m-sweat { animation: m-drop 1.2s ease-in infinite; }
+.mascot[data-state="busy"] .m-spark path { animation: m-flick 0.9s steps(2, jump-none) infinite; }
+.mascot[data-state="busy"] .m-spark path:nth-child(2) { animation-delay: 0.3s; }
+.mascot[data-state="busy"] .m-spark path:nth-child(3) { animation-delay: 0.6s; }
+.mascot[data-state="nap"] .m-body { animation: m-breathe 3.6s ease-in-out infinite; }
+.mascot[data-state="nap"] .m-zzz text { animation: m-z 3s ease-out infinite; }
+.mascot[data-state="nap"] .m-zzz text:nth-child(2) { animation-delay: 1.5s; }
+.mascot[data-state="tired"] .m-body { animation: m-sway 2.6s ease-in-out infinite; }
+.mascot[data-state="tired"] .m-sweat { animation: m-drop 2.2s ease-in infinite; }
+.mascot[data-state="shy"] .m-body { rotate: -5deg; transition: rotate 0.25s var(--spring); }
+.mascot[data-state="shy"] .cheek { opacity: 1; }
+.mascot.poke .m-body { animation: m-jump 0.6s var(--spring) !important; }
+.mascot.poke .m-spark path { animation: m-pop 0.55s var(--ease) both !important; }
+.mascot.no .m-body { animation: m-shake 0.5s var(--ease) !important; }
+
+@keyframes m-bob { 50% { transform: translateY(-5px); } }
+@keyframes m-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+@keyframes m-breathe { 50% { transform: scale(1.03, 0.97); } }
+@keyframes m-drop { 0% { opacity: 0; transform: translateY(-4px); } 25% { opacity: 1; } 100% { opacity: 0; transform: translateY(18px); } }
+@keyframes m-z { 0% { opacity: 0; transform: translate(0, 6px) scale(0.7); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(8px, -16px) scale(1.1); } }
+@keyframes m-sway { 0%, 100% { transform: rotate(-2.5deg); } 50% { transform: rotate(2.5deg); } }
+@keyframes m-flick { 50% { opacity: 0.15; } }
+@keyframes m-jump { 25% { transform: translateY(-18px) scale(0.95, 1.06); } 55% { transform: scale(1.07, 0.93); } 78% { transform: scale(0.98, 1.02); } }
+@keyframes m-shake { 20% { transform: translateX(-7px) rotate(-5deg); } 40% { transform: translateX(7px) rotate(5deg); } 60% { transform: translateX(-4px) rotate(-2deg); } 80% { transform: translateX(3px); } }
+@keyframes m-pop { 0% { opacity: 0; transform: scale(0.4); } 45% { opacity: 1; } 100% { opacity: 0; transform: scale(1.35); } }
+
+@media (max-width: 768px) {
+  .register-wrap {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    margin: 0.5rem auto 1.5rem;
+  }
+
+  .m-stage {
+    padding-top: 64px;
+  }
+
+  .m-stage::before {
+    top: 64px;
+    width: 150px;
+    height: 150px;
+    margin-left: -75px;
+  }
+
+  .mascot {
+    width: 150px;
+    height: 150px;
   }
 }
 
