@@ -152,14 +152,25 @@ function judgeText(q, letter) {
   return q?.qtype === "判断题" ? ({ A: "正确", B: "错误" }[letter] || q.options?.[letter] || letter) : letter;
 }
 
+/** 作答规整成选项字母（与练习页 normAnswer 同口径：去分隔符、转大写）；不是选项字母时返回空串 */
+const letters = (raw) => {
+  const text = String(raw || "").replace(/[\s,，、;；]+/g, "").toUpperCase();
+  return /^[A-H]+$/.test(text) ? text : "";
+};
+
 function quickAsks() {
   const q = conv?.question;
   if (!q) return ["我最近学得怎么样？", "我哪些题错得多？", "按我的错题出 3 道练习题"];
   const asks = ["讲解这题"];
-  const choice = String(context.choice || "").toUpperCase();
-  const answer = String(q.answer || "").toUpperCase();
-  if (choice && choice !== answer && /^[A-H]+$/.test(choice)) {
-    asks.push(`为什么不选 ${judgeText(q, choice)}？`, "这题我错在哪？");
+  const choice = letters(context.choice);
+  const answer = letters(q.answer);
+  // 选了答案里没有的项：问为什么不选它；没有误选、只是漏选：问为什么要选漏掉的那项
+  const extra = [...choice].find((c) => !answer.includes(c));
+  const missed = [...answer].find((c) => !choice.includes(c));
+  if (choice && answer && (extra || missed)) {
+    const judge = q.qtype === "判断题";
+    asks.push(extra ? (judge ? `为什么不是「${judgeText(q, extra)}」？` : `为什么不选 ${extra}？`) : `为什么要选 ${missed}？`,
+      "这题我错在哪？");
   } else {
     asks.push("每个选项为什么对、为什么错？");
   }
