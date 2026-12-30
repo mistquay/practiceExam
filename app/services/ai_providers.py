@@ -44,7 +44,8 @@ def candidates(provider: str, level: str) -> list[tuple[str, dict]]:
         return [("auto", {})]
     out: list[tuple[str, dict]]
     if provider == "anthropic":
-        on = lambda lv: {"thinking": {"type": "adaptive"}, "output_config": {"effort": lv}}  # noqa: E731
+        # 新一代多数模型 disabled 会被拒（400），退到最低档；display 要写 summarized 才看得到思考摘要
+        on = lambda lv: {"thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": lv}}  # noqa: E731
         out = [("off", {"thinking": {"type": "disabled"}}), ("low", on("low"))] if level == "off" else [(level, on(level))]
     elif provider == "deepseek":
         # 官方只有 low/high/max 三档：中 → high，高 → max
@@ -70,7 +71,8 @@ def candidates(provider: str, level: str) -> list[tuple[str, dict]]:
         out = [(level, {"reasoning": {"effort": "none" if level == "off" else level}})]
     elif provider == "gemini":
         # 2.5 系列 none 可关；3/4 系列关不掉，退到 minimal
-        out = ([("off", _effort("reasoning_effort", "none")), ("low", _effort("reasoning_effort", "minimal"))]
+        out = ([("off", _effort("reasoning_effort", "none")), ("low", _effort("reasoning_effort", "minimal")),
+                ("low", _effort("reasoning_effort", "low"))]
                if level == "off" else [(level, _effort("reasoning_effort", level))])
     else:  # openai、custom（vLLM / Ollama / 中转）
         out = ([("off", _effort("reasoning_effort", "none")), ("low", _effort("reasoning_effort", "low"))]

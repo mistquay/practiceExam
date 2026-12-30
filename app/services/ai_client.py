@@ -19,7 +19,7 @@ import httpx
 
 from app.services.ai_providers import candidates, max_tokens, protocol
 
-ANTHROPIC_VERSION = "2023-06-01"
+ANTHROPIC_VERSION = "2026-10-21"  # 该版本不收采样参数（temperature 等），这里本来就不发
 TIMEOUT = httpx.Timeout(connect=10.0, read=90.0, write=30.0, pool=10.0)  # read 即「多久没收到数据」
 TOTAL_SECONDS = 300
 _transport: httpx.AsyncBaseTransport | None = None  # 测试时替换成假上游
@@ -130,7 +130,8 @@ def _endpoint(src: dict[str, Any], path: str) -> str:
 # ───────────────────────── 模型列表 ─────────────────────────
 
 async def list_models(src: dict[str, Any], key: str | None, *, allow_private: bool) -> list[str]:
-    url, extra, ext = await _target(_endpoint(src, "/models"), allow_private)
+    path = "/models?limit=1000" if protocol(src["provider"]) == "anthropic" else "/models"  # Claude 默认一页 20 个
+    url, extra, ext = await _target(_endpoint(src, path), allow_private)
     try:
         async with _client() as client:
             resp = await client.get(url, headers={**_headers(src, key), **extra}, extensions=ext)
@@ -276,8 +277,8 @@ async def _read_anthropic(resp: httpx.Response, state: dict[str, Any]) -> AsyncI
                 block["partial"] = block.get("partial", "") + d.get("partial_json", "")
         elif kind == "message_delta":
             u = ev.get("usage") or {}
-            if u.get("output_tokens") is not None:
-                state["usage"] = (state["usage"][0] + int(u.get("input_tokens") or 0), int(u["output_tokens"]))
+            if u.get("output_tokens") is not None:  # message_delta 里是累计值
+                state["usage"] = (max(state["usage"][0], int(u.get("input_tokens") or 0)), int(u["output_tokens"]))
             if (ev.get("delta") or {}).get("stop_reason"):
                 state["finish"] = ev["delta"]["stop_reason"]
     content = []

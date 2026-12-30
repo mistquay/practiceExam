@@ -125,7 +125,7 @@ def test_thinking_candidates():
     from app.services.ai_providers import candidates
     assert candidates("deepseek", "high")[0] == ("high", {"thinking": {"type": "enabled"}, "reasoning_effort": "max"})
     assert candidates("deepseek", "medium")[0][1]["reasoning_effort"] == "high"
-    assert candidates("anthropic", "low")[0][1] == {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
+    assert candidates("anthropic", "low")[0][1] == {"thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "low"}}
     assert candidates("qwen", "off")[0][1] == {"enable_thinking": False}
     assert candidates("kimi", "off")[0][0] == "low"  # 关不掉
     assert candidates("kimi", "high")[0][1] == {"reasoning_effort": "high"}  # 不用最贵的 max
@@ -372,7 +372,7 @@ def test_anthropic_stream_and_tool(env, clients, monkeypatch):
     assert "".join(d["text"] for k, d in evs if k == "delta") == "你练了不少"
     headers, first = seen[0]
     assert headers["x-api-key"] == FAKE_KEY and headers["anthropic-version"]
-    assert first["thinking"] == {"type": "adaptive"} and first["output_config"] == {"effort": "low"}
+    assert first["thinking"] == {"type": "adaptive", "display": "summarized"} and first["output_config"] == {"effort": "low"}
     assert isinstance(first["system"], str) and first["tools"][0]["input_schema"]
     back = seen[-1][1]["messages"]
     assistant = [m for m in back if m["role"] == "assistant"][-1]["content"]
