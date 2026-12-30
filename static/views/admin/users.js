@@ -623,6 +623,7 @@ export async function render(view) {
         role: state.role || undefined,
         status: state.status || undefined,
         team: state.team || undefined,
+        login: state.login || undefined,
       });
     } catch (err) {
       toastError(err);

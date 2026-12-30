@@ -37,10 +37,12 @@ def export_users(
     role: str | None = None,
     status: str | None = None,
     team: str | None = None,
+    login: Literal["never", "stale"] | None = None,
     admin=Depends(admin_user),
     conn: sqlite3.Connection = Depends(get_conn),
 ):
-    body = admin_service.export_users_csv(conn, actor_of(admin), q=q, role=role, status=status, team=team)
+    body = admin_service.export_users_csv(conn, actor_of(admin), q=q, role=role, status=status, team=team,
+                                          login=login)
     return Response(body, media_type="text/csv; charset=utf-8", headers={
         "Content-Disposition": f"attachment; filename*=UTF-8''{quote('用户列表.csv')}",
         "Cache-Control": "no-store",

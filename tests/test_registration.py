@@ -315,3 +315,5 @@ def test_invite_expiry_and_last_login_filter(scenario, protection):
     stale_users = {u['employee_no'] for u in admin.get('/api/admin/users', params={'login': 'stale'}).json()['users']}
     assert 'new_user' in never and 'legacy' not in never and 'old_one' not in never
     assert {'old_one', 'legacy'} <= stale_users and 'new_user' not in stale_users
+    exported = admin.get('/api/admin/users/export', params={'login': 'never'}).text
+    assert 'new_user' in exported and 'old_one' not in exported

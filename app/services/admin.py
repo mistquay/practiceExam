@@ -636,8 +636,11 @@ def export_users_csv(
     role: str | None = None,
     status: str | None = None,
     team: str | None = None,
+    login: str | None = None,
 ) -> bytes:
     where, params = _user_filter_where(q=q, role=role, status=status, team=team)
+    if login:
+        where, params = _login_filter(where, params, login, _login_records_since(conn))
     rows = conn.execute(
         "SELECT employee_no, name, team, role, active, must_change_password, created_at, updated_at, deleted_at "
         "FROM users" + where + " ORDER BY id",
