@@ -12,6 +12,7 @@ import { createCountdown, fmtRemaining } from "../components/countdown.js";
 import { toast, toastError } from "../components/toast.js";
 import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
+import { countUp, scoreRing } from "../components/motion.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
 
 const PAPER_TYPE_NAMES = { mock: "模拟考试", formal: "正式考试", makeup: "补考" };
@@ -348,7 +349,8 @@ function renderResult(view, data, questionsIn, localChoices) {
       "div",
       { class: "score-line" },
       res.score != null
-        ? [h("span", { class: "score" }, res.score), h("span", { class: "hint" }, ` / ${res.total_score ?? "—"} 分`)]
+        ? [scoreRing(res.score, res.total_score, res.passed),
+          h("span", { class: "score", "data-count": res.score }, res.score), h("span", { class: "hint" }, ` / ${res.total_score ?? "—"} 分`)]
         : h("span", { class: "score score-pending" }, "未出总分"),
       h("span", { class: `badge ${res.passed === true ? "badge-ok" : res.passed === false ? "badge-bad" : ""}` }, passedText)
     ),
@@ -490,6 +492,7 @@ function renderResult(view, data, questionsIn, localChoices) {
     scrim
   );
   drawList();
+  countUp(summary);
   if (data.exam_mode === "self_service") renderSelfReview(reviewBox, data.attempt_id || data.id, async () => {
     const latest = await getAttempt(data.attempt_id || data.id);
     renderResult(view, latest, latest.questions || [], null);
