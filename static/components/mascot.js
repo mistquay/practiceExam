@@ -66,3 +66,11 @@ export function createMascot({ state = "hello", pokeLines = [] } = {}) {
     dispose() { clearTimeout(bubbleTimer); clearTimeout(reactTimer); },
   };
 }
+
+/** 小尺寸静态头像（AI 答疑面板用）：idle 静止，wait 轻轻晃；不可点 */
+export function mascotAvatar(state = "idle") {
+  const el = h("span", { class: "mascot ai-avatar", "aria-hidden": "true" });
+  el.innerHTML = SVG; // 固定的内置图形
+  el.dataset.state = state;
+  return el;
+}

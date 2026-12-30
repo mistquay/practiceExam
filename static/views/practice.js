@@ -13,7 +13,7 @@ import { toast, toastError } from "../components/toast.js";
 import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
-import { askAiButton } from "../components/ai-panel.js";
+import { askAiButton, withAsk } from "../components/ai-panel.js";
 import { wrongPracticePath } from "./wrong-book.js";
 import { paintKey } from "./self-test-review.js";
 
@@ -241,7 +241,8 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
     if (analysis && diff) nodes.push(trapDiffNode(diff));
     if (analysis) nodes.push(h("div", null, h("strong", null, "解析："), analysis));
     if (basis) nodes.push(h("div", null, h("strong", null, "依据："), basis));
-    nodes.push(askAiButton(question.stable_id, () => ({ kind: "practice", choice: outcome ? choice : "" })));
+    // 「问 AI」放在反馈框第一行右侧（和回答正确 / 错误同一行；只看解析时和参考答案同一行）
+    nodes[0] = withAsk(nodes[0], askAiButton(question.stable_id, () => ({ kind: "practice", choice: outcome ? choice : "" })));
     nodes.push(noteBox(question.stable_id));
     return nodes;
   }

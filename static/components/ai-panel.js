@@ -6,6 +6,7 @@ import { h, mount, fmtDateTime } from "./dom.js";
 import { toast, toastError } from "./toast.js";
 import { confirmDialog } from "./dialog.js";
 import { sourceForm } from "./ai-source.js";
+import { mascotAvatar } from "./mascot.js";
 
 const PANEL_W = 384;
 const PUSH_MIN_CONTENT = 740; // 让位后内容区至少这么宽才让位，否则盖在上面
@@ -17,7 +18,7 @@ let opener = null;
 let conv = null; // { id, stable_id, question, messages }
 let context = {};
 let controller = null;
-let streaming = null; // 正在输出的回答 { content, reasoning, tools, el }
+let streaming = null; // 正在输出的回答
 let viewName = "chat";
 
 // ───────────────────────── 状态与入口 ─────────────────────────
@@ -61,9 +62,14 @@ export function aiTopButton() {
 
 /** 某道题旁边的「问 AI」按钮；getContext 返回 { kind, choice?, attempt_id? } */
 export function askAiButton(stableId, getContext) {
-  return h("button", { type: "button", class: "btn btn-ghost btn-sm ai-ask", hidden: !usable(),
+  return h("button", { type: "button", class: "btn btn-sm ai-ask", hidden: !usable(),
     onclick: (e) => openAi({ stableId, context: getContext ? getContext() : {}, opener: e.currentTarget }) },
   h("span", { class: "icon", "data-icon": "ai", "aria-hidden": "true" }), "问 AI");
+}
+
+/** 反馈框第一行：左边原有内容（回答正确 / 得分…），右边「问 AI」 */
+export function withAsk(first, button) {
+  return h("div", { class: "fb-head" }, first || h("span"), button);
 }
 
 export const aiVisible = usable;
@@ -74,20 +80,24 @@ export const whenAi = () => statusPromise || refreshAi();
 
 const els = {};
 
+function iconBtn(icon, label, onclick, cls = "") {
+  return h("button", { type: "button", class: `icon-btn ${cls}`.trim(), title: label, "aria-label": label, onclick },
+    h("span", { class: "icon", "data-icon": icon }));
+}
+
 function build() {
   els.source = h("span", { class: "ai-source-label" });
   els.body = h("div", { class: "ai-body" });
-  els.historyBtn = h("button", { type: "button", class: "icon-btn", title: "以前的对话", "aria-label": "以前的对话",
-    onclick: () => (viewName === "history" ? showChat() : showHistory()) }, h("span", { class: "icon", "data-icon": "history" }));
-  els.gearBtn = h("button", { type: "button", class: "icon-btn", title: "我的 AI 来源", "aria-label": "我的 AI 来源",
-    onclick: () => (viewName === "source" ? showChat() : showSource()) }, h("span", { class: "icon", "data-icon": "admin" }));
+  els.newBtn = h("button", { type: "button", class: "btn btn-sm ai-new", onclick: newConversation },
+    h("span", { class: "icon", "data-icon": "plus", "aria-hidden": "true" }), "新对话");
+  els.historyBtn = iconBtn("clock", "以前的对话", () => (viewName === "history" ? showChat() : showHistory()));
+  els.gearBtn = iconBtn("gear", "我的 AI 来源", () => (viewName === "source" ? showChat() : showSource()));
   panel = h("aside", { class: "ai-panel", role: "complementary", "aria-label": "AI 答疑", tabindex: "-1" },
     h("div", { class: "ai-head" },
       h("button", { type: "button", class: "btn btn-ghost btn-sm ai-back", onclick: closeAi }, "← 返回题目"),
       h("div", { class: "ai-title" }, h("h2", null, "AI 答疑"), els.source),
-      h("div", { class: "ai-head-actions" }, els.historyBtn, els.gearBtn,
-        h("button", { type: "button", class: "icon-btn ai-close", title: "收起", "aria-label": "收起 AI 面板", onclick: closeAi },
-          h("span", { class: "icon", "data-icon": "close" })))),
+      h("div", { class: "ai-head-actions" }, els.newBtn, els.historyBtn, els.gearBtn,
+        iconBtn("close", "收起 AI 面板", closeAi, "ai-close"))),
     els.body);
   panel.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.stopPropagation(); closeAi(); }
@@ -110,8 +120,14 @@ function layout() {
 
 function renderHeadSource() {
   if (!els.source) return;
-  els.source.textContent = status?.source ? `${status.source}${status.model ? ` · ${status.model}` : ""}` : "";
+  els.source.textContent = status?.model || status?.source || "";
+  els.source.title = status?.source ? `${status.source}${status.model ? ` · ${status.model}` : ""}` : "";
   els.gearBtn.hidden = !status?.own_allowed;
+}
+
+function pressed(name) {
+  els.historyBtn.setAttribute("aria-pressed", String(name === "history"));
+  els.gearBtn.setAttribute("aria-pressed", String(name === "source"));
 }
 
 export async function openAi({ stableId = null, context: ctx = {}, opener: from = null, conversationId = null } = {}) {
@@ -144,6 +160,14 @@ export function closeAi() {
   layout();
   if (opener?.isConnected) opener.focus({ preventScroll: true });
   opener = null;
+}
+
+/** 新对话：留在当前题，开一段空的；原来那段留在历史里 */
+function newConversation() {
+  if (controller) return;
+  conv = { id: null, stable_id: conv?.stable_id || null, question: conv?.question || null, messages: [], fresh: true };
+  if (!status?.ready) { showSource(); return; }
+  showChat();
 }
 
 // ───────────────────────── 对话视图 ─────────────────────────
@@ -183,175 +207,243 @@ function questionCard(q) {
   return h("details", { class: "ai-question" },
     h("summary", null,
       h("span", { class: "ai-q-stem" }, q.stem),
-      h("span", { class: "ai-q-answer" }, "题库答案：", h("b", null, q.qtype === "判断题" ? judgeText(q, q.answer) : q.answer))),
+      h("span", { class: "ai-q-answer" }, q.is_protected ? h("span", { class: "tag weak" }, "保命题") : null,
+        "题库答案 ", h("b", null, q.qtype === "判断题" ? judgeText(q, q.answer) : q.answer))),
     opts.length && q.qtype !== "判断题"
       ? h("ol", { class: "ai-q-opts" }, opts.map(([k, v]) => h("li", { class: String(q.answer).includes(k) ? "right" : null }, h("b", null, k), " ", v)))
-      : null,
-    q.is_protected ? h("span", { class: "tag weak" }, "保命题") : null);
+      : null);
 }
 
 function showChat() {
   viewName = "chat";
-  els.historyBtn.setAttribute("aria-pressed", "false");
-  els.gearBtn.setAttribute("aria-pressed", "false");
+  pressed("chat");
   const list = h("div", { class: "ai-messages", role: "log", "aria-live": "polite", "aria-relevant": "additions" });
-  const input = h("textarea", { class: "input ai-input", rows: 2, maxlength: 2000, placeholder: "问这道题或安规相关的问题…", "aria-label": "输入问题" });
-  const send = h("button", { type: "submit", class: "btn btn-primary btn-sm" }, "发送");
-  const stop = h("button", { type: "button", class: "btn btn-outline btn-sm", hidden: true, onclick: () => controller?.abort() }, "停止");
-  const left = h("span", { class: "hint ai-left" }, status?.remaining != null ? `今天还可问 ${status.remaining} 次` : "");
-  const chips = h("div", { class: "ai-chips" }, quickAsks().map((text) =>
-    h("button", { type: "button", class: "chip", onclick: () => ask(text) }, text)));
+  const input = h("textarea", { class: "ai-input", rows: 1, maxlength: 2000, placeholder: "问这道题或安规相关的问题…", "aria-label": "输入问题" });
+  const send = h("button", { type: "submit", class: "ai-send", "aria-label": "发送" }, "发送");
+  const left = h("span", { class: "ai-left" }, status?.remaining != null ? `今天还可问 ${status.remaining} 次` : "");
+  const chips = h("div", { class: "ai-chips", role: "group", "aria-label": "快捷提问" });
+  const grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 160)}px`; };
+  input.addEventListener("input", grow);
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+    // 中文输入法选字时的 Enter（isComposing / keyCode 229）不发送；Shift+Enter 换行
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); form.requestSubmit(); }
   });
-  const form = h("form", { class: "ai-compose", onsubmit: (e) => { e.preventDefault(); ask(input.value); } },
-    input, h("div", { class: "ai-compose-row" }, left, h("div", { class: "actions-inline" }, stop, send)));
-  els.chat = { list, input, send, stop, left, chips };
-  mount(els.body,
-    conv?.question ? questionCard(conv.question) : h("p", { class: "hint ai-noq" }, "没有带题目。可以问安规知识或你自己的学习情况。"),
-    h("p", { class: "ai-notice" }, "AI 解释仅供参考，答案以题库为准。"),
-    list, chips, form);
+  const form = h("form", { class: "ai-compose", onsubmit: (e) => {
+    e.preventDefault();
+    if (controller) controller.abort(); else ask(input.value);
+  } },
+  h("div", { class: "ai-composer" }, input, send),
+  h("div", { class: "ai-meta" }, h("span", null, "AI 解释仅供参考，答案以题库为准"), left));
+  els.chat = { list, input, send, left, chips, grow };
+  mount(els.body, conv?.question ? questionCard(conv.question) : null, list, chips, form);
   drawMessages();
   input.focus({ preventScroll: true });
+}
+
+/** 没提问时：中间几颗大按钮；开始对话后：输入框上方一行可横滑的小按钮 */
+function drawStarters() {
+  const { list, chips } = els.chat;
+  const asks = quickAsks();
+  const started = !!conv?.messages?.length;
+  chips.hidden = !started;
+  mount(chips, started ? asks.map((text) => h("button", { type: "button", class: "chip", onclick: () => ask(text) }, text)) : []);
+  if (!started) {
+    list.append(h("div", { class: "ai-welcome" },
+      mascotAvatar("idle"),
+      h("p", { class: "ai-welcome-text" }, conv?.question ? "这道题哪里不明白，直接问我。" : "可以问安规知识，或者你自己的学习情况。"),
+      h("div", { class: "ai-starters" }, asks.map((text) => h("button", { type: "button", class: "ai-starter", onclick: () => ask(text) }, text)))));
+  }
 }
 
 function drawMessages() {
   const { list } = els.chat;
   mount(list, (conv?.messages || []).map(messageNode));
-  if (!conv?.messages?.length) list.append(h("p", { class: "hint ai-empty" }, "点下面的问法，或者自己输入问题。"));
+  drawStarters();
   list.scrollTop = list.scrollHeight;
 }
 
 function messageNode(m) {
   if (m.role === "user") return h("div", { class: "ai-msg ai-user" }, m.content);
-  const node = h("div", { class: `ai-msg ai-bot${m.status === "error" ? " is-error" : ""}` });
+  const node = h("div", { class: "ai-msg ai-bot-row" });
   fillBot(node, m);
   return node;
 }
 
+const TOOL_DOING = { search_questions: "正在翻题库…", get_question: "正在取题目原文…", my_wrong_questions: "正在查你的错题…",
+  my_progress: "正在看你的学习概况…", my_exam_results: "正在查你的考试成绩…" };
+
+const seconds = (ms) => Math.max(1, Math.round(ms / 1000));
+
+/** 回答区：DOM 只建一次，流式时原地更新（思考折叠条的开合状态不被重建打断） */
 function fillBot(node, m) {
-  const unknown = m.grounding?.unknown || [];
-  const parts = [];
-  if (m.reasoning) {
-    parts.push(h("details", { class: "ai-think" }, h("summary", null, "思考过程"), h("div", null, m.reasoning)));
+  let e = node._e;
+  if (!e) {
+    const thinkSum = h("summary", null);
+    thinkSum.addEventListener("click", () => { m.userToggled = true; });
+    e = node._e = {
+      avatar: mascotAvatar(m.pending ? "wait" : "idle"),
+      status: h("p", { class: "ai-status" }),
+      think: h("details", { class: "ai-think" }, thinkSum, h("div", { class: "ai-think-body" })),
+      thinkSum,
+      thinkPlain: h("p", { class: "ai-status ai-thought" }),
+      tools: h("div", { class: "ai-tools" }),
+      md: h("div", { class: "ai-md" }),
+      foot: h("div", { class: "ai-foot" }),
+    };
+    mount(node, e.avatar, h("div", { class: "ai-bot" }, e.status, e.think, e.thinkPlain, e.tools, e.md, e.foot));
   }
-  if (m.tools?.length) parts.push(h("p", { class: "hint ai-tools" }, `查了：${m.tools.join("、")}`));
-  if (m.status === "error") parts.push(h("p", null, m.content));
-  else parts.push(h("div", { class: "ai-md" }, markdown(m.content || (m.pending ? "…" : ""), unknown)));
+  const waiting = m.pending && !m.content;
+  e.avatar.dataset.state = m.pending ? "wait" : "idle";
+  // 状态行：跟着实际步骤变
+  const sec = seconds(performance.now() - m.startedAt);
+  // 有思考内容时由折叠条显示「思考中 N 秒」，状态行只在查资料时出现，不重复
+  e.status.hidden = !waiting || (!!m.reasoning && !m.toolDoing);
+  if (waiting) e.status.textContent = m.toolDoing || `正在思考 ${sec} 秒`;
+  // 思考内容：厂商返回了才出现；思考中自动展开、逐字显示；正文一开始自动收起成「思考了 N 秒」
+  e.think.hidden = !m.reasoning;
+  e.thinkPlain.hidden = true;
+  if (m.reasoning) {
+    if (!m.userToggled) e.think.open = waiting;
+    e.thinkSum.textContent = m.thinkMs ? `思考了 ${seconds(m.thinkMs)} 秒` : `思考中 ${sec} 秒`;
+    e.think.lastChild.textContent = m.reasoning;
+  } else if (m.thinkMs && m.content) {
+    e.thinkPlain.hidden = false;
+    e.thinkPlain.textContent = `思考了 ${seconds(m.thinkMs)} 秒`;
+  }
+  const tools = m.tools?.length ? m.tools : m.meta?.tools || [];
+  mount(e.tools, tools.map((t) => h("p", null, t)));
+  node.classList.toggle("is-error", m.status === "error");
+  mount(e.md, m.status === "error" ? h("p", null, m.content) : markdown(m.content || "", m.grounding?.unknown || []));
+  const unknown = m.grounding?.unknown || [];
   const foot = [];
   const g = m.grounding?.status;
   if (g === "ok") foot.push(h("span", { class: "ai-g ok" }, "依据来自题库"));
   else if (g === "unverified") foot.push(h("span", { class: "ai-g warn" }, `含题库外的条款号，请核对：${unknown.join("、")}`));
   else if (g === "none") foot.push(h("span", { class: "ai-g none" }, "题库未提供依据"));
   if (m.status === "partial") foot.push(h("span", { class: "ai-g none" }, "（未完成）"));
-  if (foot.length) parts.push(h("div", { class: "ai-foot" }, foot));
-  mount(node, parts);
+  mount(e.foot, foot);
+  e.foot.hidden = !foot.length;
 }
-
-const TOOL_NAMES = { search_questions: "搜题库", get_question: "取题目", my_wrong_questions: "我的错题",
-  my_progress: "我的学习概况", my_exam_results: "我的考试成绩" };
 
 async function ask(text) {
   text = String(text || "").trim();
   if (!text || controller) return;
-  const { input, send, stop, left, list } = els.chat;
+  const { input, send, left, list, grow } = els.chat;
   input.value = "";
+  grow();
   conv.messages = conv.messages || [];
-  list.querySelector(".ai-empty")?.remove();
+  list.querySelector(".ai-welcome")?.remove();
   conv.messages.push({ role: "user", content: text });
   list.append(messageNode({ role: "user", content: text }));
-  streaming = { role: "assistant", content: "", reasoning: "", tools: [], pending: true };
-  const node = messageNode(streaming);
+  drawStarters();
+  streaming = { role: "assistant", content: "", reasoning: "", tools: [], pending: true, startedAt: performance.now() };
+  const m = streaming;
+  const node = messageNode(m);
   list.append(node);
   list.scrollTop = list.scrollHeight;
-  send.disabled = true;
-  stop.hidden = false;
+  send.textContent = "停止";
+  send.classList.add("is-stop");
+  send.setAttribute("aria-label", "停止");
+  els.newBtn.disabled = true;
   controller = new AbortController();
   let frame = 0;
   const repaint = () => {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      fillBot(node, streaming);
+      fillBot(node, m);
       const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
       if (nearBottom) list.scrollTop = list.scrollHeight;
     });
   };
+  const ticker = setInterval(() => { if (!m.content) repaint(); }, 1000); // 秒数跳动
   const body = { message: text, context };
   if (conv.id) body.conversation_id = conv.id;
-  else if (conv.stable_id) body.stable_id = conv.stable_id;
+  else if (conv.stable_id) {
+    body.stable_id = conv.stable_id;
+    if (conv.fresh) body.new_conversation = true;
+  }
   try {
     await api.streamChat(body, {
       signal: controller.signal,
       onEvent(name, data) {
-        if (name === "start") conv.id = data.conversation_id;
-        else if (name === "delta") streaming.content += data.text;
-        else if (name === "reasoning") streaming.reasoning += data.text;
-        else if (name === "tool") streaming.tools.push(TOOL_NAMES[data.name] || data.name);
-        else if (name === "error") streaming.error = data.message;
+        if (name === "start") { conv.id = data.conversation_id; conv.fresh = false; }
+        else if (name === "delta") {
+          if (!m.content) m.thinkMs = performance.now() - m.startedAt;
+          m.content += data.text;
+        } else if (name === "reasoning") m.reasoning += data.text;
+        else if (name === "tool") m.toolDoing = TOOL_DOING[data.name] || "正在查资料…";
+        else if (name === "tool_done") { m.tools.push(data.summary); m.toolDoing = `${data.summary}，正在整理…`; }
+        else if (name === "error") m.error = data.message;
         else if (name === "done") {
-          streaming.grounding = data.grounding;
-          streaming.status = data.status;
+          m.grounding = data.grounding;
+          m.status = data.status;
           if (data.remaining != null && status) { status.remaining = data.remaining; left.textContent = `今天还可问 ${data.remaining} 次`; }
         }
         repaint();
       },
     });
-    if (controller.signal.aborted) streaming.status = "partial";
+    if (controller.signal.aborted) m.status = "partial";
   } catch (err) {
     if (err.status === 423) { toast(err.message, "warning"); refreshAi(); }
-    streaming.error = err.message;
-    streaming.status = streaming.content ? "partial" : "error";
-    if (!streaming.content && err.status && err.status !== 0) conv.messages.pop(); // 服务器没收下这次提问
+    m.error = err.message;
+    m.status = m.content ? "partial" : "error";
+    if (!m.content && err.status && err.status !== 0) conv.messages.pop(); // 服务器没收下这次提问
   } finally {
+    clearInterval(ticker);
     cancelAnimationFrame(frame);
-    frame = 0;
-    streaming.pending = false;
-    if (streaming.error && !streaming.content) { streaming.status = "error"; streaming.content = streaming.error; }
-    else if (streaming.error) toast(streaming.error, "warning");
-    fillBot(node, streaming);
-    node.classList.toggle("is-error", streaming.status === "error");
-    conv.messages.push({ ...streaming });
+    m.pending = false;
+    if (m.error && !m.content) { m.status = "error"; m.content = m.error; }
+    else if (m.error) toast(m.error, "warning");
+    fillBot(node, m);
+    conv.messages.push(m);
     streaming = null;
     controller = null;
-    send.disabled = false;
-    stop.hidden = true;
+    send.textContent = "发送";
+    send.classList.remove("is-stop");
+    send.setAttribute("aria-label", "发送");
+    els.newBtn.disabled = false;
     if (els.chat?.input?.isConnected) els.chat.input.focus({ preventScroll: true });
   }
 }
 
 // ───────────────────────── 历史对话 ─────────────────────────
 
+const dayOf = (iso) => new Date(iso).toDateString();
+
 async function showHistory() {
   viewName = "history";
-  els.historyBtn.setAttribute("aria-pressed", "true");
-  els.gearBtn.setAttribute("aria-pressed", "false");
+  pressed("history");
   const box = h("div", { class: "ai-history" }, h("p", { class: "hint" }, "加载中…"));
   mount(els.body, h("div", { class: "row-between ai-sub-head" }, h("h3", null, "以前的对话"),
-    h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => { conv = { id: null, stable_id: null, question: null, messages: [] }; context = {}; showChat(); } }, "新对话")), box);
+    h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: showChat }, "返回对话")), box);
   try {
     const { conversations } = await api.listConversations();
     if (!conversations.length) { mount(box, h("p", { class: "hint" }, "还没有对话。")); return; }
+    const today = new Date().toDateString();
+    const groups = [["今天", conversations.filter((c) => dayOf(c.updated_at) === today)],
+      ["更早", conversations.filter((c) => dayOf(c.updated_at) !== today)]].filter(([, items]) => items.length);
     mount(box,
-      h("ul", { class: "ai-conv-list" }, conversations.map((c) => h("li", null,
-        h("button", { type: "button", class: "ai-conv", onclick: async () => {
-          try { conv = await api.getConversation(c.id); context = {}; showChat(); } catch (err) { toastError(err); }
-        } },
-        h("span", { class: "ai-conv-title" }, c.stable_id ? c.title : `（不带题）${c.title}`),
-        h("span", { class: "hint" }, `${fmtDateTime(c.updated_at)} · ${c.messages} 条`)),
-        h("button", { type: "button", class: "icon-btn", title: "删除这条对话", "aria-label": `删除对话：${c.title}`, onclick: async () => {
-          if (!(await confirmDialog({ title: "删除这条对话？", message: "删除后不能恢复。", confirmText: "删除", danger: true }))) return;
-          try {
-            await api.deleteConversation(c.id);
-            if (conv?.id === c.id) conv = conv.stable_id ? { ...conv, id: null, messages: [] } : null;
-            showHistory();
-          } catch (err) { toastError(err); }
-        } }, h("span", { class: "icon", "data-icon": "close" }))))),
+      groups.map(([label, items]) => h("section", { class: "ai-conv-group" }, h("h4", null, label),
+        h("ul", { class: "ai-conv-list" }, items.map((c) => h("li", { class: conv?.id === c.id ? "current" : null },
+          h("button", { type: "button", class: "ai-conv", onclick: async () => {
+            try { conv = await api.getConversation(c.id); context = {}; showChat(); } catch (err) { toastError(err); }
+          } },
+          h("span", { class: "ai-conv-title" }, c.stable_id ? c.title : `（不带题）${c.title}`),
+          h("span", { class: "hint" }, `${fmtDateTime(c.updated_at)} · ${c.messages} 条`)),
+          iconBtn("trash", `删除对话：${c.title}`, async () => {
+            if (!(await confirmDialog({ title: "删除这条对话？", message: "删除后不能恢复。", confirmText: "删除", danger: true }))) return;
+            try {
+              await api.deleteConversation(c.id);
+              if (conv?.id === c.id) conv = { id: null, stable_id: conv.stable_id, question: conv.question, messages: [], fresh: true };
+              showHistory();
+            } catch (err) { toastError(err); }
+          })))))),
       h("button", { type: "button", class: "btn btn-ghost btn-sm ai-clear", onclick: async () => {
         if (!(await confirmDialog({ title: "清空全部对话？", message: "你所有的 AI 对话都会删掉，不能恢复。", confirmText: "清空", danger: true }))) return;
         try {
           await api.clearConversations();
-          conv = conv?.stable_id ? { ...conv, id: null, messages: [] } : null;
+          conv = { id: null, stable_id: conv?.stable_id || null, question: conv?.question || null, messages: [], fresh: true };
           showHistory();
         } catch (err) { toastError(err); }
       } }, "清空全部对话"));
@@ -364,8 +456,7 @@ async function showHistory() {
 
 async function showSource() {
   viewName = "source";
-  els.gearBtn.setAttribute("aria-pressed", "true");
-  els.historyBtn.setAttribute("aria-pressed", "false");
+  pressed("source");
   const box = h("div", null, h("p", { class: "hint" }, "加载中…"));
   mount(els.body, h("div", { class: "row-between ai-sub-head" }, h("h3", null, "我的 AI 来源"),
     status?.ready ? h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: showChat }, "返回对话") : null), box);

@@ -14,7 +14,7 @@ import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
 import { countUp, scoreRing } from "../components/motion.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
-import { askAiButton, refreshAi } from "../components/ai-panel.js";
+import { askAiButton, refreshAi, withAsk } from "../components/ai-panel.js";
 
 const PAPER_TYPE_NAMES = { mock: "模拟考试", formal: "正式考试", makeup: "补考" };
 
@@ -403,11 +403,11 @@ function renderResult(view, data, questionsIn, localChoices) {
       : { right: "得分", wrong: "答错", pending: "待人工阅卷" }[it.result] || (it.result ? "未作答" : "未评分");
     mount(
       card.querySelector(".question-feedback"),
-      h("div", null, h("strong", null, `${label}：`), `${it.earned ?? 0} / ${it.score ?? q.score ?? "—"} 分`),
+      withAsk(h("div", null, h("strong", null, `${label}：`), `${it.earned ?? 0} / ${it.score ?? q.score ?? "—"} 分`),
+        askAiButton(q.stable_id, () => ({ kind: "review", attempt_id: Number(data.id || data.attempt_id), choice: choices[q.stable_id] || "" }))),
       isLost(it.result) && keyOf.get(q.stable_id) ? revealKey(card, keyOf.get(q.stable_id)) : null,
       it.analysis ? trapDiffNode(it.analysis_diff) : null,
       it.analysis ? h("div", null, h("strong", null, "解析："), it.analysis) : null,
-      askAiButton(q.stable_id, () => ({ kind: "review", attempt_id: Number(data.id || data.attempt_id), choice: choices[q.stable_id] || "" })),
       noteBox(q.stable_id)
     );
     return card;
