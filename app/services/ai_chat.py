@@ -66,7 +66,8 @@ def question_conversation(conn: sqlite3.Connection, user_id: int, stable_id: str
     q = ai_context.question(conn, stable_id)
     if q is None:
         raise not_found("题目不存在")
-    c = conn.execute("SELECT id FROM ai_conversations WHERE user_id = ? AND stable_id = ?", (user_id, stable_id)).fetchone()
+    c = conn.execute("SELECT id FROM ai_conversations WHERE user_id = ? AND stable_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
+                     (user_id, stable_id)).fetchone()  # 同一题可有多段，进最近的一段
     if c:
         return get_conversation(conn, user_id, c["id"])
     return {"id": None, "stable_id": stable_id, "title": q["stem"][:40], "messages": [], "question": ai_context.question_view(q)}
@@ -110,8 +111,9 @@ def _prepare(user, body: dict[str, Any]) -> dict[str, Any]:
                 sid = str(body["stable_id"])
                 if ai_context.question(conn, sid) is None:
                     raise not_found("题目不存在")
-                conv = conn.execute("SELECT * FROM ai_conversations WHERE user_id = ? AND stable_id = ?",
-                                    (user["id"], sid)).fetchone()
+                conv = None if body.get("new_conversation") else conn.execute(
+                    "SELECT * FROM ai_conversations WHERE user_id = ? AND stable_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
+                    (user["id"], sid)).fetchone()
                 if conv is None:
                     cid = conn.execute("INSERT INTO ai_conversations (user_id, stable_id, title, created_at, updated_at) "
                                        "VALUES (?, ?, ?, ?, ?)",
@@ -164,9 +166,10 @@ def _finish(p: dict[str, Any], text: str, status: str, state: dict[str, Any], gr
         if content:
             with write_tx(conn):
                 msg_id = conn.execute(
-                    "INSERT INTO ai_messages (conversation_id, role, content, status, grounding, source, model, thinking_used, "
-                    "input_tokens, output_tokens, created_at) VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO ai_messages (conversation_id, role, content, status, grounding, meta, source, model, thinking_used, "
+                    "input_tokens, output_tokens, created_at) VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (p["conversation_id"], content, status, json.dumps(grounding, ensure_ascii=False) if grounding else None,
+                     json.dumps({"tools": p["tools"]}, ensure_ascii=False) if p.get("tools") else None,
                      p["kind"], p["src"]["model"], state.get("used"), usage[0], usage[1], at)).lastrowid
                 conn.execute("UPDATE ai_conversations SET updated_at = ? WHERE id = ?", (at, p["conversation_id"]))
         first = p.get("first")  # 只按第一轮记退档：工具往返后的轮次被拒不代表这个模型不支持
@@ -260,7 +263,11 @@ async def _events(p: dict[str, Any]) -> AsyncIterator[bytes]:
                     results = []
                     for call in state["tool_calls"]:
                         await queue.put(("tool", call["name"]))
-                        results.append(await run_in_threadpool(_tool_call, p["user_id"], call["name"], call["arguments"]))
+                        result = await run_in_threadpool(_tool_call, p["user_id"], call["name"], call["arguments"])
+                        results.append(result)
+                        summary = ai_context.tool_summary(call["name"], call["arguments"], result)
+                        p.setdefault("tools", []).append(summary)
+                        await queue.put(("tool_done", summary))
                     messages.extend(ai_client.tool_results(anthropic, state, results))
                     p["data"] += "\n" + "\n".join(results)  # 工具查到的依据也算题库资料，条款核对时认
                     if text:
@@ -304,6 +311,8 @@ async def _events(p: dict[str, Any]) -> AsyncIterator[bytes]:
                 yield _sse("reasoning", {"text": value})
             elif kind == "tool":
                 yield _sse("tool", {"name": value})
+            elif kind == "tool_done":
+                yield _sse("tool_done", {"summary": value})
             elif kind == "error":
                 yield _sse("error", {"message": value})
         grounding = ai_context.grounding(text, p["data"], p["has_basis"]) if text else None

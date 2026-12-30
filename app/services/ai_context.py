@@ -299,6 +299,21 @@ def run_tool(conn: sqlite3.Connection, user_id: int, name: str, arguments: str) 
     return wrap(text[:6000])
 
 
+def tool_summary(name: str, arguments: str, result: str) -> str:
+    """回答里留一行查了什么，例如「查了题库：接地线，找到 5 题」。"""
+    try:
+        args = json.loads(arguments or "{}")
+    except ValueError:
+        args = {}
+    found = result.count('"编号"')
+    if name == "search_questions":
+        return f"查了题库：{str(args.get('keyword') or '')[:20]}，找到 {found} 题"
+    if name == "my_wrong_questions":
+        return f"查了你的错题：{found} 题"
+    return {"get_question": "查了题目原文", "my_progress": "查了你的学习概况",
+            "my_exam_results": "查了你的考试成绩"}.get(name, "查了资料")
+
+
 # ───────────────────────── 提示词 ─────────────────────────
 
 _CTRL = re.compile(r"[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")

@@ -136,4 +136,5 @@ class AiChatIn(StrictDto):
     message: str = Field(max_length=4000)
     conversation_id: int | None = None
     stable_id: str | None = Field(None, max_length=40)
+    new_conversation: bool = False
     context: dict = Field(default_factory=dict)

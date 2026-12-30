@@ -555,3 +555,28 @@ def test_anthropic_stream_and_tool(env, clients, monkeypatch):
     assistant = [m for m in back if m["role"] == "assistant"][-1]["content"]
     assert assistant[0] == {"type": "thinking", "thinking": "查一下", "signature": "sig"}  # 同一轮工具往返原样回传思考
     assert back[-1]["content"][0]["type"] == "tool_result"
+
+
+def test_new_conversation_same_question(env, clients):
+    """「新对话」：同一题开一段新的，原来那段留在历史里；再从这题打开进最近的一段。"""
+    admin, u1, _ = clients
+    open_site(admin)
+    sid = a_question(env["db"])
+    first = events(u1.post("/api/ai/chat", json={"message": "讲解这题", "stable_id": sid}).text)[0][1]["conversation_id"]
+    again = events(u1.post("/api/ai/chat", json={"message": "再讲一遍", "stable_id": sid}).text)[0][1]["conversation_id"]
+    fresh = events(u1.post("/api/ai/chat", json={"message": "换个问法", "stable_id": sid, "new_conversation": True}).text)[0][1]["conversation_id"]
+    assert again == first and fresh != first
+    assert u1.get(f"/api/ai/questions/{sid}").json()["id"] == fresh
+    assert len([c for c in u1.get("/api/ai/conversations").json()["conversations"] if c["stable_id"] == sid]) == 2
+
+
+def test_tool_summary_event_and_stored(env, clients):
+    admin, u1, _ = clients
+    open_site(admin)
+    env["up"].tool_first = True
+    evs = events(u1.post("/api/ai/chat", json={"message": "我学得怎么样"}).text)
+    assert ("tool_done", {"summary": "查了你的学习概况"}) in evs
+    conv = u1.get(f"/api/ai/conversations/{evs[0][1]['conversation_id']}").json()
+    assert conv["messages"][-1]["meta"] == {"tools": ["查了你的学习概况"]}
+    from app.services.ai_context import tool_summary
+    assert tool_summary("search_questions", '{"keyword": "接地线"}', '[{"编号": 1}, {"编号": 2}]') == "查了题库：接地线，找到 2 题"
