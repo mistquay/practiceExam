@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.config import STATIC_DIR
-from app.routers import admin, auth, banks, catalog, exams, notes, practice, records, reports, self_tests
+from app.routers import admin, ai, auth, banks, catalog, exams, notes, practice, records, reports, self_tests
 from app.services.assets import (
     BUILD_ID,
     IMMUTABLE_HEADERS,
@@ -127,6 +127,8 @@ app.include_router(exams.router)
 app.include_router(self_tests.router)
 app.include_router(admin.router)
 app.include_router(reports.router)
+app.include_router(ai.router)
+app.include_router(ai.admin_router)
 
 # 兼容旧路径与直连静态文件访问；/ 与 /index.html 及 /static/v/{BUILD_ID}/* 已由上方显式路由优先接管
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static-assets")

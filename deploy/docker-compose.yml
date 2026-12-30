@@ -37,6 +37,9 @@ services:
       # （docker 网桥网关，如 172.20.0.1），注册限流才按真实客户端 IP 计数；只写这个地址，不要写 *。
       # 端口直接对外开放时保持默认 127.0.0.1，否则客户端可以伪造 X-Forwarded-For。
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      # AI 答疑的密钥加密主密钥（任意长随机串，如 openssl rand -base64 32）。不设时 AI 设置页不能保存密钥，其余功能照常。
+      # 设了以后不要再换，换了已保存的 AI 密钥都要重填。
+      EXAM_AI_SECRET_KEY: ${EXAM_AI_SECRET_KEY:-}
 
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)"]

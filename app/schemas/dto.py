@@ -111,3 +111,29 @@ class GradeIn(StrictDto):
     stable_id: str
     score: float
     comment: str | None = None
+
+
+class AiSourceIn(StrictDto):
+    provider: str
+    base_url: str = Field("", max_length=300)
+    model: str = Field("", max_length=200)
+    thinking: Literal["off", "low", "medium", "high", "auto"] = "auto"
+    api_key: str = Field("", max_length=500)
+
+
+class AiSettingsIn(StrictDto):
+    open_to_users: bool
+    allow_own: bool
+    per_user_daily: int = Field(ge=0, le=10000)
+    site_daily: int = Field(ge=0, le=100000)
+
+
+class AiPreferIn(StrictDto):
+    prefer_own: bool
+
+
+class AiChatIn(StrictDto):
+    message: str = Field(max_length=4000)
+    conversation_id: int | None = None
+    stable_id: str | None = Field(None, max_length=40)
+    context: dict = Field(default_factory=dict)

@@ -11,3 +11,5 @@ python-multipart>=0.0.9
 alembic>=1.13
 openpyxl==3.1.5
 xlrd==1.2.0
+httpx>=0.27            # AI 答疑：调用厂商接口（流式）
+cryptography>=42      # AI 答疑：密钥 AES-GCM 加密
