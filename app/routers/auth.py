@@ -36,7 +36,7 @@ def captcha(request: Request, replace: str | None = None):
 
 @router.get('/registration')
 def registration_status(response: Response, conn: sqlite3.Connection = Depends(get_conn)):
-    """注册页按此显示：accepting=能否注册，invite_required=是否要邀请码。"""
+    """注册页按此显示：accepting=能否注册，invite_required=是否要小口令。"""
     response.headers['Cache-Control'] = 'no-store'
     return registration_control.public_status(conn)
 
