@@ -7,6 +7,7 @@ import { toast, toastError } from "./toast.js";
 import { confirmDialog } from "./dialog.js";
 import { sourceForm } from "./ai-source.js";
 import { mascotAvatar } from "./mascot.js";
+import { getUser } from "../state/session.js";
 
 const PANEL_W = 384;
 const PUSH_MIN_CONTENT = 740; // 让位后内容区至少这么宽才让位，否则盖在上面
@@ -34,7 +35,7 @@ function syncEntries() {
 /** 路由切换、交卷后调用：重新取状态并同步所有入口 */
 export function refreshAi() {
   statusPromise = api.aiStatus()
-    .then((data) => { status = data; syncEntries(); renderHeadSource(); return data; })
+    .then((data) => { status = data; syncEntries(); renderHeadSource(); firstHint(); return data; })
     .catch(() => { status = null; syncEntries(); return null; });
   return statusPromise;
 }
@@ -53,8 +54,10 @@ export function resetAi() {
 let topBtn = null;
 export function aiTopButton() {
   if (!topBtn) {
-    topBtn = h("button", { type: "button", class: "icon-btn ai-top", title: "AI 答疑", "aria-label": "AI 答疑", hidden: true,
-      onclick: (e) => openAi({ opener: e.currentTarget }) }, h("span", { class: "icon", "data-icon": "ai" }));
+    // 带文字的彩色按钮；窄处只留图标和「AI」
+    topBtn = h("button", { type: "button", class: "ai-top", title: "AI 答疑", "aria-label": "AI 答疑", hidden: true,
+      onclick: (e) => { hint?.close(); openAi({ opener: e.currentTarget }); } },
+    h("span", { class: "icon", "data-icon": "ai", "aria-hidden": "true" }), h("span", null, "AI", h("span", { class: "ai-top-more" }, " 答疑")));
   }
   topBtn.hidden = !usable();
   return topBtn;
@@ -73,6 +76,40 @@ export function withAsk(first, button) {
 }
 
 export const aiVisible = usable;
+
+// 第一次提示：AI 可用后，小插在顶栏入口旁冒一句，每个账号在每个浏览器只出现一次；考试中 usable() 为假，不出现
+let hint = null;
+function firstHint() {
+  const user = getUser();
+  if (!usable() || hint || !user || !topBtn?.isConnected || !topBtn.offsetParent) return;
+  const key = `practice-exam:ai-hint:${user.id}`;
+  try {
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, "1");
+  } catch { return; }
+  const el = h("button", { type: "button", class: "ai-hint", onclick: () => close() },
+    mascotAvatar("wait"), h("span", null, "不会的题可以问我"));
+  let timer = 0;
+  function close() { clearTimeout(timer); el.remove(); }
+  hint = { close };
+  // 等顶栏的范围胶囊、姓名都画好再定位，入口位置才不会再挪
+  timer = setTimeout(() => {
+    if (!usable() || !topBtn.offsetParent) return;
+    document.body.append(el);
+    const r = topBtn.getBoundingClientRect();
+    const w = el.offsetWidth;
+    const ht = el.offsetHeight;
+    if (document.documentElement.dataset.nav === "side" && innerWidth >= 1024) {
+      el.style.left = `${r.right + 12}px`; // 左侧导航：放在入口右边
+      el.style.top = `${r.top + (r.height - ht) / 2}px`;
+    } else {
+      const below = r.bottom + 10 + ht < innerHeight;
+      el.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+      el.style.top = `${below ? r.bottom + 10 : r.top - ht - 10}px`;
+    }
+    timer = setTimeout(close, 6000);
+  }, 1000);
+}
 /** 等状态拿到（首次进页时状态还在路上） */
 export const whenAi = () => statusPromise || refreshAi();
 

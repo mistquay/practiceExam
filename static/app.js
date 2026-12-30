@@ -174,6 +174,7 @@ function renderChrome() {
   const name = user.name || user.employee_no || "";
   mount(
     userEl,
+    aiTopButton(),
     dirChip,
     h("span", { class: "user-name", title: `${name}（${user.employee_no || ""}）` },
       h("span", { class: "avatar", "aria-hidden": "true" }, name.slice(0, 1)), h("span", null, name)),
@@ -181,7 +182,6 @@ function renderChrome() {
       "div",
       { class: "user-actions" },
       navToggle(),
-      aiTopButton(),
       h("button", {
         type: "button",
         class: "icon-btn",

@@ -58,6 +58,13 @@
   --warn-border: #f6cfa9;
   --todo: #d6dfee;
   --focus: #2b62f0;
+  /* AI 专用色：只用在 AI 入口和面板强调上，和主蓝、答对绿、答错红、薄弱橙分开 */
+  --ai: #7c3aed;
+  --ai-hover: #6d28d9;
+  --ai-ink: #ffffff;
+  --ai-soft: #f1eaff;
+  --ai-soft-ink: #6425d0;
+  --ai-line: #d6c3ff;
 
   /* 题型色 */
   --t-single: #2b62f0;
@@ -3625,6 +3632,12 @@ kbd {
     color-scheme: dark;
 
     --bg: #0a1120;
+    --ai: #8b5cf6;
+    --ai-hover: #7c3aed;
+    --ai-ink: #ffffff;
+    --ai-soft: #2a2050;
+    --ai-soft-ink: #cbb8ff;
+    --ai-line: #4a3a86;
     --band: #111b33;
     --surface: #141e35;
     --panel: #141e35;
@@ -4614,17 +4627,17 @@ kbd {
 }
 
 .ai-head-actions .icon-btn[aria-pressed="true"] {
-  background: var(--primary-soft);
-  color: var(--primary);
+  background: var(--ai-soft);
+  color: var(--ai-soft-ink);
 }
 
 .ai-new {
   gap: 4px;
   margin-right: 2px;
   padding-inline: 10px 12px;
-  border: 1px solid var(--primary-line);
-  background: var(--primary-soft);
-  color: var(--primary);
+  border: 1px solid var(--ai-line);
+  background: var(--ai-soft);
+  color: var(--ai-soft-ink);
 }
 
 .ai-new .icon {
@@ -4753,8 +4766,8 @@ kbd {
 }
 
 .ai-starter:hover {
-  border-color: var(--primary-line);
-  background: var(--primary-soft);
+  border-color: var(--ai-line);
+  background: var(--ai-soft);
 }
 
 .ai-starter:active {
@@ -4773,8 +4786,8 @@ kbd {
   max-width: 85%;
   padding: 7px 13px;
   border-radius: 18px 18px 6px 18px;
-  background: var(--primary);
-  color: var(--primary-ink);
+  background: var(--ai);
+  color: var(--ai-ink);
   line-height: 1.65;
   white-space: pre-wrap;
 }
@@ -4801,8 +4814,9 @@ kbd {
   display: inline;
 }
 
+.ai-avatar .m-shell,
 .ai-avatar:hover .m-shell {
-  fill: var(--primary);
+  fill: var(--ai);
 }
 
 .ai-bot {
@@ -4961,8 +4975,8 @@ mark.ai-unknown {
 }
 
 .ai-composer:focus-within {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px var(--primary-soft);
+  border-color: var(--ai);
+  box-shadow: 0 0 0 3px var(--ai-soft);
 }
 
 .ai-input {
@@ -4991,8 +5005,8 @@ mark.ai-unknown {
   padding: 0 14px;
   border: 0;
   border-radius: 999px;
-  background: var(--primary);
-  color: var(--primary-ink);
+  background: var(--ai);
+  color: var(--ai-ink);
   font: inherit;
   font-size: 0.86rem;
   font-weight: 700;
@@ -5000,7 +5014,7 @@ mark.ai-unknown {
 }
 
 .ai-send:hover {
-  background: var(--primary-hover);
+  background: var(--ai-hover);
 }
 
 .ai-send.is-stop {
@@ -5146,16 +5160,96 @@ mark.ai-unknown {
   gap: 4px;
   width: auto;
   padding-inline: 10px 12px;
-  border: 1px solid var(--primary-line);
-  background: var(--surface);
-  color: var(--primary);
-  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--ai-line);
+  background: var(--ai-soft);
+  color: var(--ai-soft-ink);
 }
 
 .ai-ask:hover:not(:disabled) {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--primary-ink);
+  border-color: var(--ai);
+  background: var(--ai);
+  color: var(--ai-ink);
+}
+
+/* 练习、交卷回看反馈框右上角：实心，最显眼；答错时轻轻动一下，只动一次 */
+.fb-head .ai-ask {
+  border-color: var(--ai);
+  background: var(--ai);
+  color: var(--ai-ink);
+  box-shadow: 0 6px 16px -8px var(--ai);
+}
+
+.fb-head .ai-ask:hover:not(:disabled) {
+  border-color: var(--ai-hover);
+  background: var(--ai-hover);
+}
+
+.fb-head:has(.fb-title.bad) .ai-ask {
+  animation: ai-nudge 0.7s var(--ease) 0.35s 1 both;
+}
+
+@keyframes ai-nudge {
+  30% { transform: scale(1.08) rotate(-3deg); }
+  60% { transform: scale(1.04) rotate(2deg); }
+}
+
+/* 顶栏入口：带文字的彩色按钮 */
+.ai-top {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ai);
+  color: var(--ai-ink);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 6px 16px -8px var(--ai);
+}
+
+.ai-top:hover {
+  background: var(--ai-hover);
+}
+
+.ai-top:active {
+  transform: scale(0.97);
+}
+
+.ai-top .icon {
+  width: 17px;
+  height: 17px;
+}
+
+/* 第一次提示气泡 */
+.ai-hint {
+  position: fixed;
+  z-index: 96;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 8px;
+  border: 1px solid var(--ai-line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ai-soft-ink);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+  animation: rise 0.25s var(--ease) both;
+}
+
+.ai-hint .ai-avatar {
+  width: 30px;
+  height: 30px;
 }
 
 .ai-ask .icon {
@@ -5214,10 +5308,37 @@ mark.ai-unknown {
   }
 }
 
-/* 左侧导航底部按钮：多了 AI 图标时一行四个，不换行 */
+/* 左侧导航：AI 入口单独占一整行，在范围胶囊上方 */
 @media (min-width: 1024px) {
-  :root[data-nav="side"] .user-actions:has(.ai-top:not([hidden])) {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+  :root[data-nav="side"] .ai-top {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}
+
+/* 窄处只留彩色图标加「AI」；左侧导航那一整行放得下全称 */
+@media (max-width: 1359px) {
+  .ai-top-more {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root[data-nav="side"] .ai-top-more {
+    display: inline;
+  }
+}
+
+@media (min-width: 1081px) and (max-width: 1699px) {
+  :root[data-ai-push]:not([data-nav="side"]) .ai-top-more {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .ai-top {
+    min-height: 34px;
+    padding: 0 11px 0 9px;
   }
 }
 
