@@ -131,8 +131,15 @@ def _prepare(user, body: dict[str, Any]) -> dict[str, Any]:
             conn.execute("UPDATE ai_conversations SET updated_at = ? WHERE id = ?", (at, conv["id"]))
         tools_on = (src["capabilities"].get("tools") is not False)
         system, data = ai_context.build_system(conn, user["id"], row, page, tools_on)
-    messages = [{"role": r["role"], "content": r["content"][:2000]} for r in history]
-    messages.append({"role": "user", "content": text})
+    # 停止、失败的轮次会让历史出现开头是回答或同角色相连，Claude 原生协议不收：去掉开头的回答，相连的合并
+    messages: list[dict] = []
+    for role, content in [(r["role"], r["content"][:2000]) for r in history] + [("user", text)]:
+        if not messages and role != "user":
+            continue
+        if messages and messages[-1]["role"] == role:
+            messages[-1]["content"] += "\n\n" + content
+        else:
+            messages.append({"role": role, "content": content})
     return {"user_id": user["id"], "conversation_id": conv["id"], "src": src, "key": key, "kind": picked["active"],
             "label": picked["label"], "system": system, "data": data, "messages": messages, "tools_on": tools_on,
             "has_basis": bool(row is not None and (row["basis"] or row["analysis"])), "is_admin_site": picked["active"] == "site"}
@@ -227,6 +234,7 @@ async def _events(p: dict[str, Any]) -> AsyncIterator[bytes]:
                         await queue.put(("tool", call["name"]))
                         results.append(await run_in_threadpool(_tool_call, p["user_id"], call["name"], call["arguments"]))
                     messages.extend(ai_client.tool_results(anthropic, state, results))
+                    p["data"] += "\n" + "\n".join(results)  # 工具查到的依据也算题库资料，条款核对时认
                     if text:
                         text += "\n\n"
             status = "done"

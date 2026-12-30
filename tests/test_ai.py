@@ -310,6 +310,36 @@ def test_tool_round(env, clients):
     assert tool_msg["content"].startswith("<<<DATA") and "已练题数" in tool_msg["content"]
 
 
+def test_grounding_counts_tool_results(env, clients, monkeypatch):
+    """工具查到的条款号不算题库外。"""
+    from app.services import ai_context
+    admin, u1, _ = clients
+    open_site(admin)
+    env["up"].tool_first = True
+    monkeypatch.setattr(ai_context, "run_tool", lambda conn, uid, name, args: ai_context.wrap("依据：配电安规 99.88.77"))
+    evs = events(u1.post("/api/ai/chat", json={"message": "我学得怎么样"}).text)
+    assert evs[-1][1]["grounding"]["status"] == "ok"
+
+
+def test_history_starts_with_user(env, clients):
+    admin, u1, _ = clients
+    open_site(admin)
+    conn = sqlite3.connect(env["db"])
+    uid = conn.execute("SELECT id FROM users WHERE employee_no = 'U1'").fetchone()[0]
+    cid = conn.execute("INSERT INTO ai_conversations (user_id, stable_id, title, created_at, updated_at) "
+                       "VALUES (?, NULL, 't', '2026-01-01', '2026-01-01')", (uid,)).lastrowid
+    for role, content, status in (("user", "问一", "done"), ("assistant", "", "error"), ("user", "问二", "done"),
+                                  ("assistant", "答二", "partial")):
+        conn.execute("INSERT INTO ai_messages (conversation_id, role, content, status, created_at) VALUES (?, ?, ?, ?, '2026-01-01')",
+                     (cid, role, content or "失败", status))
+    conn.commit()
+    conn.close()
+    u1.post("/api/ai/chat", json={"message": "问三", "conversation_id": cid})
+    sent = env["up"].requests[-1]["messages"][1:]
+    assert sent[0]["role"] == "user" and all(a["role"] != b["role"] for a, b in zip(sent, sent[1:]))
+    assert sent[0]["content"] == "问一\n\n问二"
+
+
 def test_stop_saves_partial(env, clients):
     admin, u1, _ = clients
     open_site(admin)
