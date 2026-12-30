@@ -2,17 +2,19 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// 把 root 内带 data-count 的元素第一个文字节点从 0 滚到目标值（约 0.7 秒，缓出）
+// 把 root 内带 data-count 的元素第一个文字节点从 0 滚到目标值（约 0.7 秒，缓出）；
+// 中间帧取整，最后一帧写回原文，小数分数（如 42.5）不会被四舍五入
 export function countUp(root) {
   if (reduced()) return;
   root.querySelectorAll("[data-count]").forEach((el) => {
     const to = Number(el.dataset.count);
     const node = el.firstChild;
     if (!Number.isFinite(to) || to <= 0 || node?.nodeType !== Node.TEXT_NODE) return;
+    const final = node.textContent;
     const start = performance.now();
     const step = (now) => {
       const k = Math.min(1, (now - start) / 700);
-      node.textContent = String(Math.round(to * (1 - (1 - k) ** 3)));
+      node.textContent = k < 1 ? String(Math.floor(to * (1 - (1 - k) ** 3))) : final;
       if (k < 1) requestAnimationFrame(step);
     };
     node.textContent = "0";
