@@ -153,7 +153,7 @@ export async function render(view) {
           title: "操作",
           render: (i) => !usable(i)
             ? "—"
-            : h("div", { class: "actions" },
+            : h("div", { class: "actions-inline" },
               h("button", { class: "btn btn-ghost btn-sm", onclick: () => onCopy(i) }, "复制链接"),
               h("button", { class: "btn btn-ghost btn-sm", onclick: () => onRevoke(i) }, "作废")),
         },
