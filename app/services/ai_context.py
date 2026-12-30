@@ -32,9 +32,12 @@ def ongoing_exam(conn: sqlite3.Connection, user_id: int) -> dict[str, Any] | Non
     return None
 
 
+EXAM_LOCKED = "你有一场考试还没交卷，交卷或到时间后才能用 AI"
+
+
 def require_no_exam(conn: sqlite3.Connection, user_id: int) -> None:
     if ongoing_exam(conn, user_id):
-        raise ApiError(423, "你有一场考试还没交卷，交卷或到时间后才能用 AI")
+        raise ApiError(423, EXAM_LOCKED)
 
 
 # ───────────────────────── 题目 ─────────────────────────

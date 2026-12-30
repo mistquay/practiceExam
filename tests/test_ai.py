@@ -340,6 +340,13 @@ def test_reasoning_history_folded(env, clients):
     assert src["tools"] is not False and src["thinking_used"] in (None, "medium")
 
 
+def test_quota_rejection_leaves_no_conversation(env, clients):
+    admin, u1, _ = clients
+    open_site(admin, per_user_daily=0)
+    assert u1.post("/api/ai/chat", json={"message": "你好"}).status_code == 429
+    assert u1.get("/api/ai/conversations").json()["conversations"] == []
+
+
 def test_grounding_counts_tool_results(env, clients, monkeypatch):
     """工具查到的条款号不算题库外。"""
     from app.services import ai_context
@@ -396,6 +403,105 @@ def test_stop_saves_partial(env, clients):
     row = conn.execute("SELECT content, status FROM ai_messages WHERE role = 'assistant'").fetchone()
     conn.close()
     assert (row["content"], row["status"]) == ("前半", "partial")
+
+
+def _slow_upstream(pieces: int, gap: float, first_delay: float = 0):
+    async def handler(request):
+        async def body():
+            await asyncio.sleep(first_delay)
+            for _ in range(pieces):
+                yield 'data: {"choices":[{"delta":{"content":"一段"}}]}\n\n'.encode()
+                await asyncio.sleep(gap)
+            yield b"data: [DONE]\n\n"
+        return httpx.Response(200, content=body(), headers={"content-type": "text/event-stream"})
+    return httpx.MockTransport(handler)
+
+
+def _user_row(db: Path, no: str = "U1") -> dict:
+    conn = sqlite3.connect(db)
+    conn.row_factory = sqlite3.Row
+    row = dict(conn.execute("SELECT * FROM users WHERE employee_no = ?", (no,)).fetchone())
+    conn.close()
+    return row
+
+
+def _requests_today(db: Path) -> int:
+    conn = sqlite3.connect(db)
+    n = conn.execute("SELECT COALESCE(SUM(requests), 0) FROM ai_usage").fetchone()[0]
+    conn.close()
+    return n
+
+
+def test_exam_started_midstream(env, clients, monkeypatch):
+    """回答途中在别的标签页开考：停下，已输出的部分存为未完成。"""
+    admin, u1, _ = clients
+    open_site(admin)
+    from app.services import ai_chat, ai_client
+    monkeypatch.setattr(ai_client, "_transport", _slow_upstream(40, 0.05))
+    monkeypatch.setattr(ai_chat, "EXAM_CHECK_SECONDS", 0)
+    user = _user_row(env["db"])
+
+    async def run():
+        _, gen = await ai_chat.stream(user, {"message": "讲讲", "context": {}})
+        names = []
+        async for chunk in gen:
+            names.append(chunk.split(b"\n", 1)[0])
+            if chunk.startswith(b"event: delta") and names.count(b"event: delta") == 1:
+                conn = sqlite3.connect(env["db"])
+                conn.execute("PRAGMA foreign_keys = OFF")
+                conn.execute("INSERT INTO attempts (user_id, paper_id, started_at, deadline_at, status) VALUES "
+                             "(?, 999999, '2026-01-01T00:00:00+00:00', '2999-01-01T00:00:00+00:00', 'in_progress')", (user["id"],))
+                conn.commit()
+                conn.close()
+        return names
+    names = asyncio.run(run())
+    assert b"event: error" in names and names[-1] == b"event: done" and names.count(b"event: delta") < 40
+    conn = sqlite3.connect(env["db"])
+    assert conn.execute("SELECT status FROM ai_messages WHERE role = 'assistant'").fetchone()[0] == "partial"
+    conn.close()
+
+
+def test_disconnect_before_first_read_refunds(env, clients, monkeypatch):
+    """客户端刚连上就断开（事件流一次都没被读）：次数退回，也不会把本人锁在「上一个问题还在回答」。"""
+    import gc
+    admin, u1, _ = clients
+    open_site(admin)
+    from app.services import ai_chat, ai_client
+    monkeypatch.setattr(ai_client, "_transport", _slow_upstream(5, 1, first_delay=2))  # 断开时上游还没出字
+    user = _user_row(env["db"])
+
+    async def run():
+        _, gen = await ai_chat.stream(user, {"message": "讲讲", "context": {}})
+        assert _requests_today(env["db"]) == 1
+        del gen
+        gc.collect()
+        for _ in range(60):
+            await asyncio.sleep(0.05)
+            if not ai_chat._busy and _requests_today(env["db"]) == 0:
+                break
+    asyncio.run(run())
+    assert not ai_chat._busy and _requests_today(env["db"]) == 0
+
+
+def test_same_user_concurrent_requests(env, clients, monkeypatch):
+    admin, u1, _ = clients
+    open_site(admin)
+    from app.services import ai_chat, ai_client
+    from app.services.errors import ApiError
+    monkeypatch.setattr(ai_client, "_transport", _slow_upstream(2, 0.2))
+    user = _user_row(env["db"])
+
+    async def run():
+        results = await asyncio.gather(*(ai_chat.stream(user, {"message": "讲讲", "context": {}}) for _ in range(2)),
+                                       return_exceptions=True)
+        errors = [r for r in results if isinstance(r, ApiError)]
+        assert len(errors) == 1 and errors[0].status == 429
+        for r in results:
+            if not isinstance(r, Exception):
+                async for _ in r[1]:
+                    pass
+    asyncio.run(run())
+    assert _requests_today(env["db"]) == 1
 
 
 # ───────────────────────── Claude 原生协议 ─────────────────────────

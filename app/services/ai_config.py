@@ -277,14 +277,13 @@ def remaining(conn: sqlite3.Connection, user_id: int, s: dict[str, Any]) -> int:
 
 
 def reserve(conn: sqlite3.Connection, user_id: int, source_kind: str) -> None:
-    """发请求前先记一次；全站来源超过每人或全站每日次数时拒绝。"""
-    day = local_day()
-    with write_tx(conn):
-        if source_kind == "site" and remaining(conn, user_id, settings(conn)) <= 0:
-            raise ApiError(429, "今天的 AI 提问次数用完了，明天再来")
-        conn.execute(
-            "INSERT INTO ai_usage (day, user_id, source, requests) VALUES (?, ?, ?, 1) "
-            "ON CONFLICT(day, user_id, source) DO UPDATE SET requests = requests + 1", (day, user_id, source_kind))
+    """发请求前先记一次；全站来源超过每人或全站每日次数时拒绝。
+    调用方在 write_tx 里调用（与建对话、存提问同一事务：次数用完时整体回滚，不留空对话）。"""
+    if source_kind == "site" and remaining(conn, user_id, settings(conn)) <= 0:
+        raise ApiError(429, "今天的 AI 提问次数用完了，明天再来")
+    conn.execute(
+        "INSERT INTO ai_usage (day, user_id, source, requests) VALUES (?, ?, ?, 1) "
+        "ON CONFLICT(day, user_id, source) DO UPDATE SET requests = requests + 1", (local_day(), user_id, source_kind))
 
 
 def settle(conn: sqlite3.Connection, user_id: int, source_kind: str, *, refund: bool, failed: bool,

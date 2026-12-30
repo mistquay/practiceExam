@@ -24,6 +24,7 @@ from app.services.util import now_iso
 HISTORY_TURNS = 6
 MAX_TOOL_ROUNDS = 3
 PER_MINUTE = 6
+EXAM_CHECK_SECONDS = 5  # 回答途中每隔几秒查一次是否开考
 _SLOTS = asyncio.Semaphore(5)  # 全站同时最多 5 个回答
 _busy: set[int] = set()
 _recent: dict[int, list[float]] = {}
@@ -120,13 +121,12 @@ def _prepare(user, body: dict[str, Any]) -> dict[str, Any]:
                 cid = conn.execute("INSERT INTO ai_conversations (user_id, stable_id, title, created_at, updated_at) "
                                    "VALUES (?, NULL, ?, ?, ?)", (user["id"], text[:40], at, at)).lastrowid
                 conv = conn.execute("SELECT * FROM ai_conversations WHERE id = ?", (cid,)).fetchone()
-        row = ai_context.question(conn, conv["stable_id"]) if conv["stable_id"] else None
-        page = ai_context.page_info(conn, user["id"], row, ctx)
-        history = conn.execute(
-            "SELECT role, content FROM ai_messages WHERE conversation_id = ? AND status != 'error' ORDER BY id DESC LIMIT ?",
-            (conv["id"], HISTORY_TURNS * 2)).fetchall()[::-1]
-        ai_config.reserve(conn, user["id"], picked["active"])
-        with write_tx(conn):
+            row = ai_context.question(conn, conv["stable_id"]) if conv["stable_id"] else None
+            page = ai_context.page_info(conn, user["id"], row, ctx)
+            history = conn.execute(
+                "SELECT role, content FROM ai_messages WHERE conversation_id = ? AND status != 'error' ORDER BY id DESC LIMIT ?",
+                (conv["id"], HISTORY_TURNS * 2)).fetchall()[::-1]
+            ai_config.reserve(conn, user["id"], picked["active"])
             conn.execute("INSERT INTO ai_messages (conversation_id, role, content, meta, created_at) VALUES (?, 'user', ?, ?, ?)",
                          (conv["id"], text, json.dumps(page, ensure_ascii=False) if page else None, at))
             conn.execute("UPDATE ai_conversations SET updated_at = ? WHERE id = ?", (at, conv["id"]))
@@ -206,15 +206,34 @@ def _sse(event: str, data: Any) -> bytes:
 
 async def stream(user, body: dict[str, Any]) -> tuple[dict[str, Any], AsyncIterator[bytes]]:
     """先同步完成校验（失败直接抛 ApiError 返回 JSON），再返回事件流。"""
-    if user["id"] in _busy:
+    uid = user["id"]
+    if uid in _busy:
         raise ApiError(429, "上一个问题还在回答，请稍等")
-    _rate_check(user["id"])
-    p = await run_in_threadpool(_prepare, user, body)
-    return p, _events(p)
+    _rate_check(uid)
+    _busy.add(uid)  # 在第一个 await 之前占上，同一人并发的请求过不来
+    try:
+        p = await run_in_threadpool(_prepare, user, body)
+        events = _events(p)
+        # 先让事件流跑到第一条：之后客户端即使马上断开，事件流的 finally 也会执行（退回次数、解除占用）
+        first = await anext(events)
+    except BaseException:
+        _busy.discard(uid)
+        raise
+    return p, _chain(first, events)
+
+
+async def _chain(first: bytes, rest: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    yield first
+    async for chunk in rest:
+        yield chunk
+
+
+def _exam_started(user_id: int) -> bool:
+    with read_conn() as conn:
+        return ai_context.ongoing_exam(conn, user_id) is not None
 
 
 async def _events(p: dict[str, Any]) -> AsyncIterator[bytes]:
-    _busy.add(p["user_id"])
     anthropic = ai_config.is_anthropic(p["src"])
     allow_private = p["src"]["owner"] is None
     state: dict[str, Any] = {}
@@ -259,10 +278,21 @@ async def _events(p: dict[str, Any]) -> AsyncIterator[bytes]:
     task = asyncio.create_task(produce())
     try:
         yield _sse("start", {"conversation_id": p["conversation_id"], "source": p["label"], "model": p["src"]["model"]})
+        next_check = time.monotonic() + EXAM_CHECK_SECONDS
         while True:
             try:
                 item = await asyncio.wait_for(queue.get(), timeout=15)
             except TimeoutError:
+                item = "ping"
+            if time.monotonic() >= next_check:
+                # 回答途中开考（另一个标签页）：停下，已输出的部分照存
+                next_check = time.monotonic() + EXAM_CHECK_SECONDS
+                if await run_in_threadpool(_exam_started, p["user_id"]):
+                    task.cancel()
+                    status, error = ("error" if not text else "partial"), ai_context.EXAM_LOCKED
+                    yield _sse("error", {"message": error})
+                    break
+            if item == "ping":
                 yield b": ping\n\n"
                 continue
             if item is None:
@@ -279,8 +309,8 @@ async def _events(p: dict[str, Any]) -> AsyncIterator[bytes]:
         grounding = ai_context.grounding(text, p["data"], p["has_basis"]) if text else None
         with anyio.CancelScope(shield=True):
             done = await run_in_threadpool(_finish, p, text.strip(), status, state, grounding, error)
+        p["saved"] = True  # 先记已存：下面这条发不出去（客户端已断开）时不要再存一遍
         yield _sse("done", {"status": status, "grounding": grounding, "used": state.get("used"), **done})
-        p["saved"] = True
     finally:
         _busy.discard(p["user_id"])
         if not task.done():
