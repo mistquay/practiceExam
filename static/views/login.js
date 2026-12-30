@@ -1,6 +1,6 @@
 // 登录页：用户名 + 密码
 import * as authApi from "../api/auth.js";
-import { h, mount } from "../components/dom.js";
+import { h, mount, authBrand } from "../components/dom.js";
 
 export function render(view, { query, navigate, onLogin }) {
   const employeeNo = h("input", { class: "input", name: "employee_no", autocomplete: "username", required: true });
@@ -37,6 +37,7 @@ export function render(view, { query, navigate, onLogin }) {
     h(
       "section",
       { class: "card login-card" },
+      authBrand(),
       h("h1", { class: "card-title" }, "登录"),
       query.get("registered") === "1" ? h("p", { class: "alert alert-success", role: "status" }, "注册成功，请使用新账号登录。") : null,
       h(

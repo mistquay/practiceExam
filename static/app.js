@@ -275,10 +275,13 @@ async function render() {
   const { path, query } = parseHash();
   const found = match(path);
   if (!found) {
+    document.documentElement.toggleAttribute("data-auth", !getUser());
     mount(root, errorBox(`页面不存在：${path}`));
     return;
   }
   const { route, params } = found;
+  // 登录、注册页不显示导航，内容居中（样式见 style.css「登录、注册页」）
+  document.documentElement.toggleAttribute("data-auth", !!route.public);
 
   // 管理路由与首次加载严格阻塞验证会话并先行清空旧管理 UI；
   // 普通页面在已有有效会话时零闪烁直接复用顶栏与内存会话，后台静默复验（401 统一兜底）。

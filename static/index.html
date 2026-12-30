@@ -17,6 +17,8 @@
     <script>
       // 首帧前恢复导航位置（顶部/左侧），避免先画顶部再跳到左侧
       try { if (localStorage.getItem("practice-exam:nav-position") === "side") document.documentElement.dataset.nav = "side"; } catch (e) {}
+      // 登录、注册页不显示导航（与 app.js 的 data-auth 一致），首帧就隐藏，避免闪一下空导航
+      if (/^#\/(login|register)(\?|$)/.test(location.hash)) document.documentElement.dataset.auth = "";
     </script>
   </head>
   <body>

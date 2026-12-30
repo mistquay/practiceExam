@@ -49,6 +49,9 @@ export function scrollToEl(el) {
   el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
 }
 
+/** 登录、注册页不显示导航，站名和图标放在卡片顶部 */
+export const authBrand = () => h("p", { class: "brand auth-brand" }, "题库练习与考试");
+
 /** 加载中 / 空状态 / 错误占位 */
 export const loading = (text = "加载中…") => h("div", { class: "placeholder" }, text);
 export const empty = (text = "暂无数据") => h("div", { class: "placeholder" }, text);

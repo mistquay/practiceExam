@@ -4433,6 +4433,55 @@ kbd {
   }
 }
 
+/* ---------- 登录、注册页：不显示导航，内容在整个窗口居中 ----------
+   app.js 在公开页给 <html> 加 data-auth，index.html 首帧前同样处理；站名放在卡片顶部（.auth-brand）。 */
+
+:root[data-auth] .topbar {
+  display: none;
+}
+
+/* 加 :root[data-auth] 提高权重，盖过导航位置相关的 .brand 规则 */
+:root[data-auth] .auth-brand {
+  margin: 0 0 1.1rem;
+  padding: 0;
+  font-size: 0.95rem;
+}
+
+.auth-brand::before {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background-size: 26px;
+}
+
+@media (min-width: 769px) {
+  /* 电脑上垂直居中，内容比窗口高时照常往下排 */
+  :root[data-auth] .container {
+    display: grid;
+    align-content: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding-top: 1.5rem;
+    padding-bottom: 1.5rem;
+  }
+
+  :root[data-auth] .login-card,
+  :root[data-auth] .register-wrap {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+}
+
+@media (min-width: 1024px) {
+  /* 左侧导航模式下不留竖栏空位 */
+  :root[data-nav="side"][data-auth] .container {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+}
+
 /* ---------- 动效偏好 ---------- */
 
 @media (prefers-reduced-motion: reduce) {

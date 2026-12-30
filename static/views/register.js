@@ -2,7 +2,7 @@
 // 先读注册状态：暂停时只显示提示；需要邀请码时多一个「小口令」输入框（对外不说邀请码），
 // 注册链接带 ?k= 时自动填好。后端同样校验。
 import { get, post } from "../api/http.js";
-import { h, mount, loading, errorBox } from "../components/dom.js";
+import { h, mount, loading, errorBox, authBrand } from "../components/dom.js";
 import { createMascot, MASCOT_NAME } from "../components/mascot.js";
 
 // 暂停注册时的说法：每次打开随机一条，都只说「现在进不来，过阵子再试」，不说原因、不承诺时间
@@ -38,6 +38,7 @@ function paused(view) {
   const timer = setInterval(() => mascot.setState(PAUSED_STATES[(at = (at + 1) % PAUSED_STATES.length)]), 9000);
   mount(view, h("div", { class: "register-wrap" }, mascot.el,
     h("section", { class: "card login-card register-card" },
+      authBrand(),
       h("h1", { class: "card-title" }, "注册账号"),
       h("p", { class: "reg-title" }, pick(PAUSED_TITLES)),
       h("p", { class: "reg-line", role: "status" }, fill(pick(PAUSED_LINES))),
@@ -168,6 +169,7 @@ function renderForm(view, { navigate, query }, inviteRequired) {
   }
 
   mount(view, h("div", { class: "register-wrap" }, mascot.el, h("section", { class: "card login-card register-card" },
+    authBrand(),
     h("h1", { class: "card-title" }, "注册账号"),
     h("p", { class: "reg-line" }, inviteRequired ? pick(CODE_LINES) : "注册好就能按自己的岗位刷题、做模拟考试。"),
     h("form", { class: "form", onsubmit: onSubmit },
