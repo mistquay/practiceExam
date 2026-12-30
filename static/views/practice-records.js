@@ -3,6 +3,7 @@ import { listPracticeRecords } from "../api/records.js";
 import { listOf } from "../api/http.js";
 import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
 import { dataTable } from "../components/table.js";
+import { askAiButton, aiVisible, whenAi } from "../components/ai-panel.js";
 
 const PAGE = 50;
 const JUDGE_TEXT = { A: "正确", B: "错误" };
@@ -23,7 +24,7 @@ export async function render(view) {
     mount(body, loading());
     mount(pager);
     try {
-      const data = await listPracticeRecords({ limit: PAGE, offset });
+      const [data] = await Promise.all([listPracticeRecords({ limit: PAGE, offset }), whenAi()]);
       const rows = listOf(data, "records");
       mount(
         body,
@@ -42,7 +43,9 @@ export async function render(view) {
                     ? h("span", { class: "badge badge-bad" }, "错")
                     : "—",
             },
-          ],
+            // AI 可用时多一列「问 AI」，原有各列不动
+            aiVisible() ? { title: "", render: (r) => askAiButton(r.stable_id, () => ({ kind: "records", choice: r.user_answer || "" })) } : null,
+          ].filter(Boolean),
           rows,
           "暂无练习记录"
         )

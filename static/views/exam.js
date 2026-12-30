@@ -14,6 +14,7 @@ import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
 import { countUp, scoreRing } from "../components/motion.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
+import { askAiButton, refreshAi } from "../components/ai-panel.js";
 
 const PAPER_TYPE_NAMES = { mock: "模拟考试", formal: "正式考试", makeup: "补考" };
 
@@ -322,6 +323,7 @@ function lifesaverAlert(res, questions) {
 
 /** 成绩页：只展示服务端给出的得分 / 对错结论 / 解析，不展示判分依据。 */
 function renderResult(view, data, questionsIn, localChoices) {
+  refreshAi(); // 交卷后 AI 恢复可用
   const res = data.result || data;
   const questions = sortedQuestions(questionsIn.length ? questionsIn : data.questions);
   const items = res.items || [];
@@ -405,6 +407,7 @@ function renderResult(view, data, questionsIn, localChoices) {
       isLost(it.result) && keyOf.get(q.stable_id) ? revealKey(card, keyOf.get(q.stable_id)) : null,
       it.analysis ? trapDiffNode(it.analysis_diff) : null,
       it.analysis ? h("div", null, h("strong", null, "解析："), it.analysis) : null,
+      askAiButton(q.stable_id, () => ({ kind: "review", attempt_id: Number(data.id || data.attempt_id) })),
       noteBox(q.stable_id)
     );
     return card;

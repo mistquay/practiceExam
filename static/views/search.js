@@ -2,6 +2,7 @@
 import { searchQuestions } from "../api/catalog.js";
 import { h, mount, errorBox } from "../components/dom.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
+import { askAiButton } from "../components/ai-panel.js";
 
 const PAGE = 20;
 
@@ -82,6 +83,7 @@ function card(item, words) {
         h("span", { class: "nm" }, s.file),
         [s.sheet && `工作表「${s.sheet}」`, s.seq && `题号 ${s.seq}`, s.row && `第 ${s.row} 行`].filter(Boolean)
           .map((t) => h("span", { class: "hint" }, ` · ${t}`)))))),
+    h("div", { class: "search-ai" }, askAiButton(item.stable_id, () => ({ kind: "search" }))),
     noteBox(item.stable_id));
 }
 

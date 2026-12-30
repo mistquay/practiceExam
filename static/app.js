@@ -10,6 +10,7 @@ import { clearCache } from "./state/cache.js";
 import { h, mount, errorBox, loading } from "./components/dom.js";
 import { openPasswordModal, closePasswordModal } from "./components/password-modal.js";
 import { toastError } from "./components/toast.js";
+import { aiTopButton, refreshAi, resetAi } from "./components/ai-panel.js";
 
 const routes = [
   { pattern: "/login", load: () => import("./views/login.js"), public: true },
@@ -175,6 +176,7 @@ function renderChrome() {
     h(
       "div",
       { class: "user-actions" },
+      aiTopButton(),
       navToggle(),
       h("button", {
         type: "button",
@@ -264,6 +266,7 @@ function resetLocalState() {
   resetSelection();
   clearProfile();
   clearCache();
+  resetAi();
   sessionReady = false;
 }
 
@@ -328,6 +331,7 @@ async function render() {
   renderChrome();
   if (!route.public) {
     loadProfile().catch(() => { /* 方向是辅助信息，失败不影响页面 */ });
+    refreshAi(); // AI 入口跟随状态（考试未交卷时全部隐藏）
     schedulePrefetch();
   }
 

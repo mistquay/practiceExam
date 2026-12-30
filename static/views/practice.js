@@ -13,6 +13,7 @@ import { toast, toastError } from "../components/toast.js";
 import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
+import { askAiButton } from "../components/ai-panel.js";
 import { wrongPracticePath } from "./wrong-book.js";
 import { paintKey } from "./self-test-review.js";
 
@@ -190,7 +191,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
     const t = e.target;
     const typing = t instanceof HTMLTextAreaElement || t.isContentEditable
       || (t instanceof HTMLInputElement && !["radio", "checkbox"].includes(t.type)) || t instanceof HTMLSelectElement;
-    if (typing) return;
+    if (typing || t.closest?.(".ai-panel")) return;
     const card = cardBox.querySelector(".question-card");
     if (!card) return;
     if (/^[a-hA-H1-8]$/.test(e.key)) {
@@ -240,6 +241,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
     if (analysis && diff) nodes.push(trapDiffNode(diff));
     if (analysis) nodes.push(h("div", null, h("strong", null, "解析："), analysis));
     if (basis) nodes.push(h("div", null, h("strong", null, "依据："), basis));
+    nodes.push(askAiButton(question.stable_id, () => ({ kind: "practice", choice: outcome ? choice : "" })));
     nodes.push(noteBox(question.stable_id));
     return nodes;
   }

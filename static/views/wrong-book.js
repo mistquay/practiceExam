@@ -7,6 +7,7 @@ import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
 import { dataTable } from "../components/table.js";
 import { toast, toastError } from "../components/toast.js";
 import { confirmDialog } from "../components/dialog.js";
+import { askAiButton } from "../components/ai-panel.js";
 
 /** 练习错题本的路由（错题本页、练习完成页共用） */
 export function wrongPracticePath(bank) {
@@ -95,7 +96,9 @@ export async function render(view, { navigate }) {
           { title: "错误次数", key: "wrong_count" },
           { title: "最近答错", render: (r) => fmtDateTime(r.last_wrong_at) },
           { title: "连续答对", render: streak },
-          { title: "操作", render: (r) => h("button", { class: "btn btn-ghost btn-sm", onclick: (e) => remove(r, e.currentTarget) }, "移除") },
+          { title: "操作", render: (r) => h("div", { class: "actions-inline" },
+            askAiButton(r.stable_id, () => ({ kind: "wrong", choice: r.last_answer || "" })),
+            h("button", { class: "btn btn-ghost btn-sm", onclick: (e) => remove(r, e.currentTarget) }, "移除")) },
         ],
         rows,
         "错题本为空"

@@ -32,6 +32,10 @@ const ACTION_LABELS = {
   "registration.settings": "修改注册设置",
   "registration.invite_create": "生成邀请码",
   "registration.invite_revoke": "作废邀请码",
+  "ai.settings": "修改 AI 开关与次数",
+  "ai.site": "修改全站 AI 模型",
+  "ai.own": "修改自带 AI 来源",
+  "ai.own_delete": "删除自带 AI 来源",
 };
 
 function labelOf(action) {

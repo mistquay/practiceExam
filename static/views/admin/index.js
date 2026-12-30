@@ -9,6 +9,7 @@ const TABS = [
   { key: "batches", title: "场次与成绩导出", load: () => import("./batches.js") },
   { key: "grading", title: "人工阅卷", load: () => import("./grading.js") },
   { key: "audit", title: "操作审计", load: () => import("./audit.js") },
+  { key: "ai", title: "AI 设置", load: () => import("./ai.js") },
 ];
 
 export async function render(view, ctx) {
