@@ -202,6 +202,17 @@ def test_own_source_blocks_private(env, clients):
     assert status["visible"] and status["ready"] and status["source"].startswith("我的")
 
 
+def test_pinned_ip_prefers_ipv4(monkeypatch):
+    """自填地址钉 IP 时优先 IPv4（服务器容器没有 IPv6，钉到 IPv6 会连不上）；Host 与 SNI 仍是原域名。"""
+    from app.services import ai_client
+
+    async def resolve(host, port):
+        return ["2408:400a::1", "39.96.198.249"]
+    monkeypatch.setattr(ai_client, "_resolve", resolve)
+    url, headers, ext = asyncio.run(ai_client._target("https://api.public.test/v1/models", False))
+    assert url == "https://39.96.198.249/v1/models" and headers == {"Host": "api.public.test"} and ext == {"sni_hostname": "api.public.test"}
+
+
 def test_no_redirect_follow(env, clients, monkeypatch):
     from app.services import ai_client
     monkeypatch.setattr(ai_client, "_transport", httpx.MockTransport(

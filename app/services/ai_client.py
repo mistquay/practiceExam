@@ -93,7 +93,7 @@ async def _target(url: str, allow_private: bool) -> tuple[str, dict[str, str], d
         ips = await _resolve(host, port)
     if not ips or not all(ipaddress.ip_address(ip.split("%")[0]).is_global for ip in ips):
         raise _error("blocked")
-    ip = ips[0]
+    ip = next((x for x in ips if ":" not in x), ips[0])  # 优先 IPv4：服务器的容器网络没有 IPv6
     netloc = f"[{ip}]" if ":" in ip else ip
     if parts.port:
         netloc += f":{parts.port}"
