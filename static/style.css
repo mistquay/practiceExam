@@ -4929,6 +4929,11 @@ mark.ai-unknown {
   margin-top: 8px;
 }
 
+/* AI 不可用时不留空白 */
+.search-ai:has(.ai-ask[hidden]) {
+  display: none;
+}
+
 /* 后台的全站表单在宽卡片里排成两列 */
 .card > .ai-source-form .form-grid {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
