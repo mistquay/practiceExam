@@ -254,7 +254,7 @@ def pick(conn: sqlite3.Connection, user) -> dict[str, Any]:
 
 
 def provider_name(provider: str) -> str:
-    return next((p["name"] for p in PRESETS if p["id"] == provider), provider)
+    return next((p.get("short", p["name"]) for p in PRESETS if p["id"] == provider), provider)
 
 
 def is_anthropic(src: dict[str, Any]) -> bool:

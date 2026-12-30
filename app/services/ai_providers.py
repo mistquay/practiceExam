@@ -21,7 +21,7 @@ PRESETS: list[dict] = [
     {"id": "zhipu", "name": "智谱 GLM", "protocol": "openai", "base_url": "https://open.bigmodel.cn/api/paas/v4"},
     {"id": "doubao", "name": "豆包（火山方舟）", "protocol": "openai", "base_url": "https://ark.cn-beijing.volces.com/api/v3"},
     {"id": "openrouter", "name": "OpenRouter", "protocol": "openai", "base_url": "https://openrouter.ai/api/v1"},
-    {"id": "custom", "name": "自定义兼容地址（本地模型、中转）", "protocol": "openai", "base_url": ""},
+    {"id": "custom", "name": "自定义兼容地址（本地模型、中转）", "short": "自定义地址", "protocol": "openai", "base_url": ""},
 ]
 PRESET_IDS = {p["id"] for p in PRESETS}
 

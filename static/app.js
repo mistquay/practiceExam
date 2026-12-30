@@ -176,8 +176,8 @@ function renderChrome() {
     h(
       "div",
       { class: "user-actions" },
-      aiTopButton(),
       navToggle(),
+      aiTopButton(),
       h("button", {
         type: "button",
         class: "icon-btn",

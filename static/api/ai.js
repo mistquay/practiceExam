@@ -49,12 +49,12 @@ export async function streamChat(body, { signal, onEvent }) {
   const decoder = new TextDecoder();
   let buf = "";
   let timer;
+  let arm;
   const silence = new Promise((_, reject) => {
-    const arm = () => { clearTimeout(timer); timer = setTimeout(() => reject(new ApiError(0, "连接断了，已输出的内容已保存")), SILENCE_MS); };
-    arm();
-    silence.arm = arm;
+    arm = () => { clearTimeout(timer); timer = setTimeout(() => reject(new ApiError(0, "连接断了，已输出的内容已保存")), SILENCE_MS); };
   });
   silence.catch(() => {});
+  arm();
   try {
     for (;;) {
       let chunk;
@@ -66,7 +66,7 @@ export async function streamChat(body, { signal, onEvent }) {
         throw err instanceof ApiError ? err : new ApiError(0, "连接断了，已输出的内容已保存");
       }
       if (chunk.done) break;
-      silence.arm?.();
+      arm();
       buf += decoder.decode(chunk.value, { stream: true }).replace(/\r\n/g, "\n");
       let at;
       while ((at = buf.indexOf("\n\n")) >= 0) {

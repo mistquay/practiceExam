@@ -355,7 +355,8 @@ def build_system(conn: sqlite3.Connection, user_id: int, row: sqlite3.Row | None
 
 # ───────────────────────── 条款号核对 ─────────────────────────
 
-_CLAUSE = re.compile(r"\d+(?:\.\d+){2,}|\d+\.\d+(?=\s*条)|第[一二三四五六七八九十百零〇\d]+条")
+# 只认数字条款号（10.3.1、5.2 条）；「第二条」常被用来列要点，不算条款号
+_CLAUSE = re.compile(r"\d+(?:\.\d+){2,}|\d+\.\d+(?=\s*条)")
 
 
 def grounding(answer: str, data: str, has_basis: bool) -> dict[str, Any]:

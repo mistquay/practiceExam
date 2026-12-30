@@ -407,7 +407,7 @@ function renderResult(view, data, questionsIn, localChoices) {
       isLost(it.result) && keyOf.get(q.stable_id) ? revealKey(card, keyOf.get(q.stable_id)) : null,
       it.analysis ? trapDiffNode(it.analysis_diff) : null,
       it.analysis ? h("div", null, h("strong", null, "解析："), it.analysis) : null,
-      askAiButton(q.stable_id, () => ({ kind: "review", attempt_id: Number(data.id || data.attempt_id) })),
+      askAiButton(q.stable_id, () => ({ kind: "review", attempt_id: Number(data.id || data.attempt_id), choice: choices[q.stable_id] || "" })),
       noteBox(q.stable_id)
     );
     return card;

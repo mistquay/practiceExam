@@ -4914,6 +4914,12 @@ mark.ai-unknown {
   margin-top: 0.35em;
 }
 
+.ai-ask {
+  justify-self: start;
+  align-self: start;
+  width: auto;
+}
+
 .ai-ask .icon {
   width: 16px;
   height: 16px;
@@ -4926,6 +4932,39 @@ mark.ai-unknown {
 /* 后台的全站表单在宽卡片里排成两列 */
 .card > .ai-source-form .form-grid {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+/* 顶端导航让位后顶栏变窄：沿用窄屏（769–1080px）时的紧凑写法，关掉面板即恢复 */
+@media (min-width: 1081px) and (max-width: 1699px) {
+  :root[data-ai-push]:not([data-nav="side"]) .topbar-inner {
+    gap: 8px;
+    padding-inline: 10px;
+  }
+
+  :root[data-ai-push]:not([data-nav="side"]) .main-nav a {
+    padding-inline: 7px;
+    font-size: 0.86rem;
+  }
+
+  :root[data-ai-push]:not([data-nav="side"]) .chip-dir .t {
+    max-width: 8em;
+  }
+
+  :root[data-ai-push]:not([data-nav="side"]) .user-name > span:last-child {
+    display: none;
+  }
+
+  :root[data-ai-push]:not([data-nav="side"]) .topbar-inner:has(.chip-dir:not([hidden])) .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+/* 左侧导航底部按钮：多了 AI 图标时一行四个，不换行 */
+@media (min-width: 1024px) {
+  :root[data-nav="side"] .user-actions:has(.ai-top:not([hidden])) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 768px) {
