@@ -91,7 +91,9 @@ export async function render(view, { navigate }) {
         [
           // 窄屏只留题干和「移除」两列，题型、次数等收进题干下方一行
           { title: "题干", card: "main", render: (r) => [h("div", { class: "cell-stem" }, r.stem || r.stable_id),
-            h("div", { class: "wrong-meta" }, `${r.qtype || ""} · 错 ${r.wrong_count} 次 · 连对 ${streak(r)} · 最近答错 ${fmtDateTime(r.last_wrong_at)}`)] },
+            // 只在手机上显示的一行：今年的日期省掉年份；「最近答错 + 时间」不从中间断开
+            h("div", { class: "wrong-meta" }, `${r.qtype || ""} · 错 ${r.wrong_count} 次 · 连对 ${streak(r)} · `,
+              h("span", { class: "nw" }, `最近答错 ${shortDateTime(r.last_wrong_at)}`))] },
           { title: "题型", key: "qtype", card: "hide" },
           { title: "错误次数", key: "wrong_count", card: "hide" },
           { title: "最近答错", render: (r) => fmtDateTime(r.last_wrong_at), card: "hide" },
@@ -117,4 +119,10 @@ export async function render(view, { navigate }) {
     }
   }
   load();
+}
+
+/** 手机错题卡片用：今年的时间省掉年份（12-31 11:13），往年保留年份 */
+function shortDateTime(value) {
+  const full = fmtDateTime(value);
+  return full.startsWith(`${new Date().getFullYear()}-`) ? full.slice(5) : full;
 }

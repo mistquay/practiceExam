@@ -1739,6 +1739,25 @@ body:has(.dock.show) .container {
   animation: m-sheet-up 0.28s var(--ease);
 }
 
+/* 学习台概况：数字和单位同一行（三位、四位数也不折行），四格数字对齐 */
+.m-kpis .kpi {
+  align-content: start;
+}
+
+.m-kpis .kpi .v {
+  font-size: min(1.25rem, 6.2cqi);
+  white-space: nowrap;
+}
+
+.m-kpis .kpi .v small {
+  margin-left: 1px;
+}
+
+/* 题库范围卡：「修改范围」折到下一行时与上面的文字左对齐 */
+.bank-scope .btn {
+  padding-left: 0;
+}
+
 /* 「问 AI」：「问」和「AI」粗细一致（拉丁字母不落到细体回退字体） */
 .ai-ask,
 .ai-top {

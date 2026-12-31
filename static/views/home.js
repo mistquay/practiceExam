@@ -331,7 +331,8 @@ export async function render(view, { navigate, query }) {
     };
     const typeLine = h("span");
     prefSyncers.push(() => {
-      startMain.textContent = `开始练习 · ${prefs.count} 题`;
+      // 只在「· N 题」前面断行，不把「开始练习」拆开
+      mount(startMain, h("span", { class: "nw" }, "开始练习"), " ", h("span", { class: "nw" }, `· ${prefs.count} 题`));
       mount(startSub, nw(`${sourceText()} · ${qtypesText()} · ${orderText()}`));
       typeLine.textContent = `题型：${prefs.qtypes.length ? qtypesText() : "全部"}${COUNT_PRESETS.includes(prefs.count) ? "" : ` · 自定义 ${prefs.count} 题`}`;
     });
