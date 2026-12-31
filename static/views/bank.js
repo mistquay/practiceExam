@@ -11,6 +11,7 @@ import { subjectProgress, progressState, STATE_TEXT } from "../components/progre
 import { scopeParams, myScope, practicePath, mockPath, scopeSubjects } from "../components/scope.js";
 import { renderPracticePicker } from "./practice-picker.js";
 import { h, mount, loading, errorBox } from "../components/dom.js";
+import { backCloseDetails } from "../components/back-close.js";
 
 const CATEGORY_ORDER = [
   "外包·隐患题库（各专业必看）", "外包·工作负责人", "外包·一般人员", "外包·监理人员",
@@ -32,7 +33,7 @@ export async function render(view, { navigate }) {
   const scope = catalog.scope ? myScope(data) : null;
   const mine = scopeSubjects(catalog);
   const other = catalog.subjects.filter((s) => !s.in_scope);
-  const state = { tab: scope ? "mine" : "other", q: "" };
+  const state = { tab: scope ? "mine" : "other", q: "", cat: "" }; // cat：手机分类胶囊（电脑上始终为空，不筛）
   const byId = new Map(catalog.subjects.map((s) => [s.id, s]));
   const selectionKey = `bank-selected:${getUser().id}:${bankId}`;
   const selected = new Set();
@@ -67,17 +68,24 @@ export async function render(view, { navigate }) {
         onclick: (e) => {
           state.tab = key;
           tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+          state.cat = "";
+          drawCats();
           drawRows();
         } }, label)));
-  const advanced = h("details", { class: "card disclosure", ontoggle: openAdvanced },
-    h("summary", null, "高级筛选：按标签、原始来源文件、题型自由组合"));
+  const advanced = backCloseDetails(h("details", { class: "card disclosure", ontoggle: openAdvanced },
+    h("summary", null, "高级筛选：按标签、原始来源文件、题型自由组合")));
+  // 手机：分类横滑胶囊（快速筛「其他题库文件」），搜索框下方的搜题目入口
+  const cats = h("div", { class: "chips m-only m-cats", role: "group", "aria-label": "按分类筛选" });
 
   mount(view,
     h("div", { class: "page-head" },
       h("div", null, h("h1", null, "题库"), scopeLine()),
       h("div", { class: "row-inline", style: "margin:0" },
         h("label", { class: "search" }, h("span", { class: "sr-only" }, "搜索题库文件"), h("span", { class: "icon" }), search),
-        tabs)),
+        h("a", { class: "m-only m-search-link", href: "#/search" },
+          h("span", { class: "icon", "data-icon": "search", "aria-hidden": "true" }), "按题干、选项或答案搜题目"),
+        tabs,
+        cats)),
     h("section", { class: "card bank-list", "aria-label": "题库文件列表" },
       h("div", { class: "table-scroll" }, h("table", { class: "otable" },
         h("thead", null, h("tr", null, h("th", null, h("span", { class: "sr-only" }, "选择")), h("th", null, "编号"),
@@ -90,15 +98,27 @@ export async function render(view, { navigate }) {
   document.body.append(...overlays);
   let dockRequest = 0;
   let dockTimer = null;
+  drawCats();
   drawRows();
   drawDock();
+
+  function drawCats() {
+    const pool = state.tab === "mine" ? mine : other;
+    const present = [...new Set(pool.map((s) => s.category))];
+    const order = state.tab === "mine" ? present : CATEGORY_ORDER.filter((c) => present.includes(c));
+    const chip = (value, label, n) => h("button", { type: "button", class: "chip", "aria-pressed": String(state.cat === value),
+      onclick: () => { state.cat = value; drawCats(); drawRows(); } }, label, h("span", { class: "num" }, String(n)));
+    mount(cats, order.length > 1
+      ? [chip("", "全部", pool.length), ...order.map((c) => chip(c, c.replace(/（.*?）/, ""), pool.filter((s) => s.category === c).length))]
+      : []);
+  }
 
   function scopeLine() {
     if (!scope) {
       return h("p", { class: "bank-scope" }, "还没有设置考试范围。",
         h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => navigate("/?setup=1") }, "设置考试范围"));
     }
-    return h("p", { class: "bank-scope" }, h("b", null, profileLabel(data)), " · ",
+    return h("p", { class: "bank-scope" }, h("b", null, profileLabel(data)), h("span", { class: "m-hide" }, " · "),
       h("span", { class: "nw" }, h("span", { class: "num" }, catalog.scope.file_count), " 个文件"), " · ",
       h("span", { class: "nw" }, h("span", { class: "num" }, catalog.scope.question_count), " 题"), " · ",
       h("span", { class: "nw" }, "已练 ", h("span", { class: "num" }, `${catalog.scope.practiced}/${catalog.scope.question_count}`)), " ",
@@ -107,7 +127,7 @@ export async function render(view, { navigate }) {
 
   /* ---------- 文件列表 ---------- */
   function match(s) {
-    return !state.q || s.name.includes(state.q) || (s.code || "").startsWith(state.q);
+    return (!state.cat || s.category === state.cat) && (!state.q || s.name.includes(state.q) || (s.code || "").startsWith(state.q));
   }
 
   function groups() {
@@ -130,11 +150,11 @@ export async function render(view, { navigate }) {
       if (!list.length) continue;
       const external = state.tab === "mine" && scope.outsourcing;
       const n = external ? catalog.scope.question_count : list.reduce((a, s) => a + s.total, 0);
-      const count = external && state.q ? "" : `，${n} 题`;
+      const count = external && (state.q || state.cat) ? "" : `，${n} 题`;
       trs.push(h("tr", { class: "grp" }, h("td", { colspan: 7 }, `${label}（${list.length} 个文件${count}）`)));
       list.forEach((s) => trs.push(row(s)));
     }
-    if (state.tab === "mine" && !state.q) trs.push(...protectedRows());
+    if (state.tab === "mine" && !state.q && !state.cat) trs.push(...protectedRows());
     mount(tbody, trs.length ? trs
       : h("tr", null, h("td", { colspan: 7 }, h("div", { class: "empty" }, h("b", null, "没有找到相关题库文件"), "换个关键词再试。"))));
   }
@@ -152,13 +172,14 @@ export async function render(view, { navigate }) {
       h("td", { class: "c-ck" }, h("label", { class: "ck" }, box)),
       h("td", { class: "num code c-code" }, s.code || ""),
       h("td", { class: "c-name" }, open,
+        v.practiced ? h("span", { class: `tag m-only m-state ${st}` }, STATE_TEXT[st]) : null,
         s.outlines.length ? h("small", { class: "sub", onclick: (e) => e.currentTarget.classList.toggle("open") }, "含：",
           s.outlines.slice(0, 3).map(([o, n]) => `${o} ${n}`).join(" · "),
           s.outlines.length > 3 ? ` 等\u00a0${s.outlines.length}\u00a0项` : "") : null),
       h("td", { class: "hide-s" }, h("span", { class: "tag" }, s.domain && s.category === "专业安规" ? s.domain : s.category)),
       h("td", { class: "r num c-cnt" }, h("span", { class: "n" }, s.total), s.protected ? h("small", { class: "sub" }, `保命 ${s.protected}`) : null),
       h("td", { class: "c-prog" }, h("div", { class: "prog" }, h("div", { class: `bar ${st}` }, h("i", { style: `width:${v.n ? v.practiced / v.n * 100 : 0}%` })),
-        h("span", { class: "num" }, v.practiced ? `${STATE_TEXT[st]} ${v.practiced}/${v.n}` : "未开始"))),
+        h("span", { class: "num" }, v.practiced ? [h("span", { class: "m-hide" }, `${STATE_TEXT[st]} `), `${v.practiced}/${v.n}`] : "未开始"))),
       h("td", { class: "r c-act" }, h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: go },
         v.practiced === 0 ? "练习" : v.practiced >= v.n ? "复习" : "继续")));
   }

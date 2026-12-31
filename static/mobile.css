@@ -56,7 +56,7 @@
 }
 
 :root[data-m="full"] .container {
-  padding-top: var(--m-safe-t);
+  padding-top: calc(12px + var(--m-safe-t));
   padding-bottom: calc(96px + var(--m-safe-b));
 }
 
@@ -307,6 +307,7 @@ small.num,
 
 .m-hero {
   position: relative;
+  container-type: inline-size;
   overflow: hidden;
   margin-bottom: 12px;
   padding: 16px 16px 14px;
@@ -600,6 +601,24 @@ small.num,
   padding: 10px 12px;
   border: 0;
   background: var(--surface-2);
+}
+
+/* 放得下时一行四格（第一屏就能看到今天的数据），字号放大后才 2×2 */
+@container (min-width: 18em) {
+  .m-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .m-kpis .kpi {
+    justify-items: center;
+    padding: 10px 4px 9px;
+    text-align: center;
+  }
+
+  .m-kpis .kpi .d {
+    text-wrap: balance;
+  }
 }
 
 /* 设置抽屉（题型、自定义题量） */
@@ -1058,6 +1077,10 @@ body:has(.dock.show) .container {
 .practice-main .question-card.is-wrong .question-feedback { border-left: 4px solid var(--bad); }
 .practice-main .question-card.is-pending .question-feedback { border-left: 4px solid var(--warn); }
 
+.m-reveal:disabled {
+  display: none;
+}
+
 .m-reveal {
   display: flex;
   margin: 6px 0 0 auto;
@@ -1135,7 +1158,7 @@ body:has(.dock.show) .container {
 /* ---------- 考试作答 ---------- */
 
 .exam-bar {
-  top: var(--m-safe-t);
+  top: calc(8px + var(--m-safe-t));
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: "back title count" "back timer count";
@@ -1197,7 +1220,7 @@ body:has(.dock.show) .container {
 /* 成绩页筛选：吸顶胶囊 */
 .m-filter-bar {
   position: sticky;
-  top: var(--m-safe-t);
+  top: calc(0px + var(--m-safe-t));
   z-index: 15;
   margin: 0 -14px 4px;
   padding: 8px 14px;
@@ -1419,9 +1442,315 @@ body:has(.dock.show) .container {
   background: var(--panel);
 }
 
+/* ---------- 补齐预览（2026-12-31） ---------- */
+
+/* 改密提醒条：练习、考试作答全屏页不显示，回到页签页显示 */
+:root[data-m="full"] .pwd-banner {
+  display: none;
+}
+
+.m-hide {
+  display: none;
+}
+
+/* 学习台各张卡片同宽（最近模拟考试原来按内容收窄） */
+.home > *,
+.home-main > *,
+.home-side > * {
+  width: 100%;
+  min-width: 0;
+}
+
+/* 列表行（练习完成页按钮、考试页「全部考试记录」） */
+.m-list {
+  margin-top: 12px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.m-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  padding: 8px 12px 8px 14px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.m-row + .m-row {
+  border-top: 1px solid var(--border-soft);
+}
+
+.m-row.strong .m-row-t {
+  font-weight: 700;
+}
+
+.m-row-t {
+  flex: 1;
+  min-width: 0;
+}
+
+.m-row-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.m-row-ic .icon {
+  width: 19px;
+  height: 19px;
+}
+
+.m-row .chev {
+  color: var(--muted);
+}
+
+/* 练习完成页：大圆环 + 汇总，按钮排成列表行 */
+.practice-done {
+  display: none;
+}
+
+.m-done-card {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 22px 18px 20px;
+  text-align: center;
+}
+
+.m-done-card .m-ring {
+  width: 150px;
+  height: 150px;
+  margin-bottom: 6px;
+}
+
+.m-done-card .m-ring-c span {
+  max-width: 7em;
+  text-wrap: balance;
+}
+
+.m-done-card p {
+  margin: 0;
+  color: var(--text-soft);
+  text-wrap: pretty;
+}
+
+/* 成绩页：大圆环，分数在环中间 */
+.result-summary .score-line:has(.score-ring) {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  align-items: center;
+  column-gap: 18px;
+  margin: 8px 0 4px;
+}
+
+.result-summary .score-line:has(.score-ring) .score-ring {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 140px;
+  height: 140px;
+}
+
+.result-summary .score-ring circle {
+  stroke-width: 9;
+}
+
+.result-summary .score-line:has(.score-ring) .score {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: end;
+  justify-self: center;
+  font-size: 2.4rem;
+  line-height: 1;
+}
+
+.result-summary .score-line:has(.score-ring) > .hint {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: start;
+  justify-self: center;
+  margin-top: 4px;
+}
+
+.result-summary .score-line:has(.score-ring) .badge {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  justify-self: start;
+  margin: 0;
+}
+
+/* 考试页：最近模拟考试卡 */
+.m-mock-recent {
+  margin-top: 12px;
+}
+
+.m-mock-recent .m-row {
+  margin: 6px -14px -8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* 题库：搜题目入口、分类横滑胶囊、状态小标签；范围卡名称独占一行 */
+.m-search-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.m-cats {
+  flex: 1 0 100%;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin: 4px -14px 0;
+  padding: 2px 14px 4px;
+  scrollbar-width: none;
+}
+
+.m-cats::-webkit-scrollbar {
+  display: none;
+}
+
+.m-cats .chip {
+  flex: none;
+  min-height: 40px;
+  font-size: 0.9375rem;
+}
+
+.m-cats .chip .num {
+  font-size: max(0.8125rem, 13px);
+}
+
+/* 我的考试范围 / 其他题库文件：占满一行平分，放大字号时字可以折行，不撑出屏幕 */
+.view > .page-head .row-inline {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.view > .page-head .row-inline > .seg {
+  display: flex;
+  width: 100%;
+}
+
+.view > .page-head .row-inline > .seg button {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.page-head > div:has(> .bank-scope) {
+  flex: 1 1 100%;
+}
+
+.bank-scope b {
+  display: block;
+}
+
+.bank-list .c-name .m-state {
+  margin-left: 6px;
+  vertical-align: 2px;
+}
+
+.bank-list .c-prog .num {
+  white-space: nowrap;
+}
+
+/* 高级筛选、自定义组卷：一行入口，点开全屏抽屉 */
+.card.disclosure {
+  padding: 4px 8px 4px 14px;
+}
+
+.disclosure > summary {
+  min-height: 52px;
+  font-size: 1rem;
+}
+
+.disclosure > summary::before {
+  order: 2;
+  margin-left: auto;
+}
+
+.card.disclosure[open] {
+  position: fixed;
+  z-index: 92;
+  inset: 0;
+  margin: 0;
+  padding: 0 16px calc(24px + var(--m-safe-b));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+}
+
+.card.disclosure[open] > summary {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: 0 -16px 12px;
+  padding: calc(8px + var(--m-safe-t)) 12px 8px 16px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface);
+}
+
+.card.disclosure[open] > summary::before {
+  transform: none;
+  width: 22px;
+  height: 22px;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 6l12 12M18 6 6 18' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 6l12 12M18 6 6 18' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+:root:has(.card.disclosure[open]) body {
+  overflow: hidden;
+}
+
+/* 改密码：底部抽屉 */
+.modal-backdrop:has([aria-labelledby="pwd-modal-title"]) {
+  place-items: end stretch;
+  padding: 0;
+}
+
+.modal-card[aria-labelledby="pwd-modal-title"] {
+  width: 100%;
+  max-height: calc(100% - var(--m-safe-t) - 24px);
+  padding: 18px 20px calc(18px + var(--m-safe-b));
+  border-radius: 24px 24px 0 0;
+  animation: m-sheet-up 0.28s var(--ease);
+}
+
+/* 「问 AI」：「问」和「AI」粗细一致（拉丁字母不落到细体回退字体） */
+.ai-ask,
+.ai-top {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-synthesis: weight;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .m-sheet,
   .m-sheet-scrim,
+  .modal-card[aria-labelledby="pwd-modal-title"],
   .practice-layout > .practice-side.m-open {
     animation: none;
   }

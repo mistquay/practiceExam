@@ -17,6 +17,7 @@ import { askAiButton, withAsk } from "../components/ai-panel.js";
 import { wrongPracticePath } from "./wrong-book.js";
 import { paintKey } from "./self-test-review.js";
 import { onBack } from "../components/back-close.js";
+import { mRing } from "../components/home-widgets.js";
 
 const AUTO_NEXT_MS = 1000;
 const PLACEHOLDERS = new Set(["\\", "/", "-", "—", "无"]);
@@ -459,9 +460,29 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
       ? `共 ${questions.length} 题，已答 ${s.done} 题，答对 ${s.right} / ${s.graded} 题，答错 ${wrongQuestions.length} 题。答错的题已加入错题本。`
       : `共 ${questions.length} 题，已答 ${s.done} 题，答对 ${s.right} / ${s.graded} 题。`;
     const primaryIsAgain = !hasWrong && !!againPath;
+    const pct = s.graded ? Math.round(s.right / s.graded * 100) : 0;
+    // 手机：大圆环 + 汇总，按钮排成列表行（顺序和出现条件与电脑相同）；电脑仍用下面的卡片
+    const row = (text, onclick, icon, strong = false) => h("button", { type: "button", class: `m-row${strong ? " strong" : ""}`, onclick },
+      h("span", { class: "m-row-ic", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": icon })),
+      h("span", { class: "m-row-t" }, text), h("span", { class: "icon chev", "data-icon": "chevron", "aria-hidden": "true" }));
+    const mobileDone = h("section", { class: "m-only m-done" },
+      h("div", { class: "card m-done-card" },
+        mRing(pct, [["var(--ok)", 1]], s.graded
+          ? [h("b", { class: "num", "data-count": pct }, pct, h("small", null, "%")), h("span", null, "正确率")]
+          : [h("b", { class: "num" }, "—"), h("span", null, "本次没有可自动判分的题")]),
+        h("h1", { class: "card-title" }, "本次练习完成"),
+        h("p", null, summaryText)),
+      h("div", { class: "card m-list" },
+        hasWrong ? row(`只练本次错题（${wrongQuestions.length} 题）`, () => onReplay(wrongQuestions.slice(), "练习 · 只练本次错题"), "redo", true) : null,
+        row("重练本次题目", () => onReplay(questions.slice(), "练习 · 重练本次题目"), "redo", !hasWrong && !againPath),
+        againPath ? row("再练一组", () => navigate(againPath), "play", primaryIsAgain) : null,
+        row("练习错题本", () => navigate(wrongPracticePath(String(bankId))), "wrong"),
+        row("查看错题本", () => navigate("/wrong"), "records"),
+        row("返回学习台", () => navigate("/"), "home")));
     mount(
       view,
-      h("section", { class: "card result-summary" },
+      mobileDone,
+      h("section", { class: "card result-summary practice-done" },
         h("h1", { class: "card-title" }, "本次练习完成"),
         h("div", { class: "score-line" },
           h("span", { class: "score" }, s.graded ? Math.round(s.right / s.graded * 100) : "—"),

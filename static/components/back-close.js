@@ -30,3 +30,13 @@ export function onBack(close) {
   };
 }
 
+
+/** 折叠卡（<details>）在手机上展开成全屏抽屉时，返回键先把它收起 */
+export function backCloseDetails(el) {
+  let release = () => {};
+  el.addEventListener("toggle", () => {
+    if (el.open) release = onBack(() => { el.open = false; });
+    else { release(); release = () => {}; }
+  });
+  return el;
+}

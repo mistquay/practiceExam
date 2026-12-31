@@ -3,6 +3,8 @@
 import { post, requestWithMeta } from "../api/http.js";
 import { getDimension } from "../api/banks.js";
 import { loadProfile, profileLabel } from "../state/profile.js";
+import { getOverview } from "../api/catalog.js";
+import { examChart, showExamBanner } from "../components/home-widgets.js";
 import { invalidateCache } from "../state/cache.js";
 import { scopeParams, myScope } from "../components/scope.js";
 import { TYPES } from "../components/self-test-counts.js";
@@ -10,6 +12,7 @@ import { renderSelfTestPicker } from "./self-test-picker.js";
 import { h, mount, loading, errorBox } from "../components/dom.js";
 import { toastError } from "../components/toast.js";
 import { confirmDialog } from "../components/dialog.js";
+import { backCloseDetails } from "../components/back-close.js";
 
 // 第一版试卷口径（README 待确认项 4）：100 题，单选 40 / 多选 30 / 判断 30，60 分钟
 const PLAN = { "单选题": 40, "多选题": 30, "判断题": 30, "简答题": 0 };
@@ -27,10 +30,24 @@ export async function render(view, { navigate, query }) {
   const lifesaver = subjectIds.length ? query.get("lifesaver") !== "0" : !scope?.outsourcing;
 
   const quick = h("section", { class: "card plan", "aria-labelledby": "mock-title" });
-  const custom = h("details", { class: "card disclosure", ontoggle: openCustom },
-    h("summary", null, "自定义组卷：按人员题库、专业、标签、来源和题型数量自由组卷"));
+  const custom = backCloseDetails(h("details", { class: "card disclosure", ontoggle: openCustom },
+    h("summary", null, "自定义组卷：按人员题库、专业、标签、来源和题型数量自由组卷")));
+  // 手机：上方未交卷横幅，下方最近模拟考试和「全部考试记录」（与学习台同一组件和数据；电脑上不显示）
+  const mBanner = h("div", { class: "m-only" });
+  const mRecent = h("section", { class: "card m-only m-mock-recent", "aria-labelledby": "m-recent-title" });
   mount(view, h("div", { class: "page-head" }, h("div", null, h("h1", null, "模拟考试"),
-    h("p", null, "非正式成绩，交卷后服务端判分；简答题由本人对照参考答案自评。"))), quick, custom);
+    h("p", null, "非正式成绩，交卷后服务端判分；简答题由本人对照参考答案自评。"))), mBanner, quick, custom, mRecent);
+  getOverview(data.bank_id).then((overview) => {
+    showExamBanner(mBanner, navigate, overview.ongoing_exams);
+    const exams = overview.recent_exams.filter((e) => e.score != null);
+    mount(mRecent,
+      h("div", { class: "row-between" }, h("h2", { class: "card-title", id: "m-recent-title" }, "最近模拟考试"),
+        h("span", { class: "tag" }, "及格线 60")),
+      exams.length ? examChart(exams) : h("p", { class: "hint" }, "还没有完成过模拟考试。按考试范围开考一次，看看自己的水平。"),
+      h("a", { class: "m-row", href: "#/history" },
+        h("span", { class: "m-row-ic", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "history" })),
+        h("span", { class: "m-row-t" }, "全部考试记录"), h("span", { class: "icon chev", "data-icon": "chevron", "aria-hidden": "true" })));
+  }).catch(() => { /* 辅助信息，失败不影响开考 */ });
 
   if (!scope) {
     mount(quick, h("h2", { class: "card-title", id: "mock-title" }, "按考试范围模拟考试"),
