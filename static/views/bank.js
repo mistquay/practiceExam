@@ -98,9 +98,10 @@ export async function render(view, { navigate }) {
       return h("p", { class: "bank-scope" }, "还没有设置考试范围。",
         h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => navigate("/?setup=1") }, "设置考试范围"));
     }
-    return h("p", { class: "bank-scope" }, h("b", null, profileLabel(data)), " · ", h("span", { class: "num" }, catalog.scope.file_count),
-      " 个文件 · ", h("span", { class: "num" }, catalog.scope.question_count), " 题 · 已练 ",
-      h("span", { class: "num" }, `${catalog.scope.practiced}/${catalog.scope.question_count}`), " ",
+    return h("p", { class: "bank-scope" }, h("b", null, profileLabel(data)), " · ",
+      h("span", { class: "nw" }, h("span", { class: "num" }, catalog.scope.file_count), " 个文件"), " · ",
+      h("span", { class: "nw" }, h("span", { class: "num" }, catalog.scope.question_count), " 题"), " · ",
+      h("span", { class: "nw" }, "已练 ", h("span", { class: "num" }, `${catalog.scope.practiced}/${catalog.scope.question_count}`)), " ",
       h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => navigate("/?setup=1") }, "修改范围"));
   }
 

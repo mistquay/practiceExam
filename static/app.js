@@ -270,6 +270,8 @@ onProfileChange((data) => {
   dirChip.hidden = !data?.profile;
   dirChip.title = `考试范围：${dirLabel.textContent}，点击修改`;
   dirChip.setAttribute("aria-label", dirChip.title);
+  // 外包练习草稿的键跟着范围走：范围拿到后再刷新一次手机主按钮「继续 / 开始」
+  if (getUser()) renderMobileChrome(getUser());
 });
 
 const NAV_LINKS = [
