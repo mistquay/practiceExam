@@ -174,3 +174,32 @@ def test_migration_0006_backfills_specialty_code(tmp_path, monkeypatch):
                         "ORDER BY user_id").fetchall()
     conn.close()
     assert [tuple(r) for r in rows] == [(1, live, "pd_live"), (2, None, None)]
+
+
+def test_mobile_legend_counts_each_question_once(env, user):
+    """手机学习台图例：跨文件重复的题只算一次，四项相加等于总题数；多文件时按 薄弱 → 练习中 → 已掌握 取第一个。"""
+    from app.services import subjects as S
+    _, conn, bank = env
+    rows = conn.execute(
+        "SELECT stable_id, answer FROM question_versions WHERE bank_version_id = ? AND retired = 0 "
+        "AND qtype = '单选题' AND answer IN ('A', 'B', 'C', 'D') ORDER BY id LIMIT 5", (bank,)).fetchall()
+    ids, answers = [r[0] for r in rows], {r[0]: r[1] for r in rows}
+    pools = {"工作负责人-配电电缆（含站室）": ids[:2], "工作负责人-配电架空": ids[1:3],
+             "工作负责人-配电通用": ids[2:4], "隐患题库": ids[3:5]}
+    with conn:
+        for name, questions in pools.items():
+            file_id = conn.execute(
+                "INSERT INTO source_files (bank_version_id, rel_path, md5, real_format) VALUES (?, ?, 'test', 'ooxml')",
+                (bank, f"外包安规/{name}.xlsx")).lastrowid
+            conn.executemany("INSERT INTO question_sources VALUES (?, ?, ?)", [(bank, sid, file_id) for sid in questions])
+        S.sync_subjects(conn, bank)
+    user.put("/api/me/profile", json={"outsourcing_role": "工作负责人", "subject_names": list(pools)}).raise_for_status()
+    wrong = "B" if answers[ids[1]] == "A" else "A"
+    for sid, given in ((ids[1], wrong), (ids[3], answers[ids[3]]), (ids[4], answers[ids[4]])):
+        user.post("/api/practice/submit", json={"bank_id": bank, "stable_id": sid, "user_answer": given}).raise_for_status()
+    scope = user.get("/api/catalog").json()["scope"]
+    # 电缆、架空各练 1 题全错 → 薄弱；通用 1/2 全对 → 练习中；隐患 2/2 全对 → 已掌握
+    # ids[1] 在电缆和架空 → 薄弱；ids[3] 在通用和隐患 → 练习中（先于已掌握）；ids[4] 只在隐患 → 已掌握
+    assert scope["legend"] == {"weak": 1, "doing": 1, "done": 1, "todo": 2}
+    assert sum(scope["legend"].values()) == scope["question_count"] == 5
+    assert scope["legend"]["todo"] == scope["question_count"] - scope["practiced"]

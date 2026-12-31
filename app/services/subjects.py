@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 from collections import Counter, defaultdict
@@ -373,6 +374,8 @@ def catalog(conn: sqlite3.Connection, user, bank: int) -> dict:
             "practiced": len(done),
             "correct": sum(1 for q in done if latest[q] == 1),
         })
+    if summary is not None:
+        summary["legend"] = _scope_legend(static["subjects"], scope_ids, scope_qids, latest)
     return {
         "bank_id": bank,
         "subjects": out,
@@ -380,6 +383,39 @@ def catalog(conn: sqlite3.Connection, user, bank: int) -> dict:
         "scope": summary,
         "quick_counts": quick_counts,
     }
+
+
+def _subject_state(total: int, practiced: int, correct: int) -> str:
+    """与前端 static/components/progress.js 的 progressState 同一判定：weak / doing / finished / done。"""
+    practiced = min(practiced, total)
+    accuracy = math.floor(correct / practiced * 100 + 0.5) if practiced else 0
+    if accuracy < 70:
+        return "weak"
+    if practiced >= total:
+        return "done" if accuracy >= 85 else "finished"
+    return "doing"
+
+
+def _scope_legend(subjects: list[dict], scope_ids: set[int], scope_qids: set[str], latest: dict) -> dict:
+    """手机学习台图例：范围内每道题只算一次，四项相加等于范围总题数。
+    已练的题按所在文件的状态归类，属于多个文件时依次看「正确率低于 70% → 练习中（含已练完）→ 已掌握」，取第一个符合的。"""
+    rank = {"weak": 0, "doing": 1, "finished": 1, "done": 2}
+    best: dict[str, int] = {}
+    for s in subjects:
+        if s["id"] not in scope_ids:
+            continue
+        done = s["qids"] & latest.keys()  # 文件状态按整个文件算，与目录里该文件的进度一致
+        mine = done & scope_qids
+        if not mine:
+            continue
+        r = rank[_subject_state(s["total"], len(done), sum(1 for q in done if latest[q] == 1))]
+        for q in mine:
+            if r < best.get(q, 3):
+                best[q] = r
+    counts = Counter(best.values())
+    practiced = len(scope_qids & latest.keys())
+    return {"weak": counts[0], "doing": counts[1] + (practiced - len(best)), "done": counts[2],
+            "todo": len(scope_qids) - practiced}
 
 
 # ───────────────────────── 我的方向 ─────────────────────────

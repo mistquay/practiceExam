@@ -2,7 +2,6 @@
 // 未设置范围（或 ?setup=1）时先引导设置。
 import { getCatalog, getOverview } from "../api/catalog.js";
 import { fetchPracticeFilters } from "../api/practice.js";
-import { listMyExams } from "../api/exam.js";
 import { loadProfile, cachedProfile, profileLabel, syncProfile } from "../state/profile.js";
 import { peekCache } from "../state/cache.js";
 import { loadPracticeDraft, clearPracticeDraft } from "../state/practice-draft.js";
@@ -10,10 +9,11 @@ import { getUser } from "../state/session.js";
 import { renderOnboard } from "../components/onboard.js";
 import { scopeParams, myScope, practicePath, scopeSubjects } from "../components/scope.js";
 import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
-import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
+import { h, mount, loading, errorBox } from "../components/dom.js";
 import { countUp } from "../components/motion.js";
 import { loadPrefs, savePrefs, clampCount, MAX_COUNT } from "../state/home-prefs.js";
 import { onBack } from "../components/back-close.js";
+import { examChart, showExamBanner, mRing, svg } from "../components/home-widgets.js";
 
 const QTYPE_OPTIONS = [
   ["单选题", "单选"],
@@ -308,14 +308,8 @@ export async function render(view, { navigate, query }) {
     const draft = loadPracticeDraft();
     const resumable = draft && String(draft.bankId) === String(data.bank_id);
     const pct = totals.n ? Math.round(totals.done / totals.n * 100) : 0;
-    // 已练题数按文件状态归类（同一题在两个文件里时各算一次）；未练 = 范围去重总数 - 已练
-    const sum = { done: 0, doing: 0, weak: 0 };
-    rows.forEach((r) => {
-      const st = progressState(r);
-      if (st === "done") sum.done += r.practiced;
-      else if (st === "weak") sum.weak += r.practiced;
-      else sum.doing += r.practiced;
-    });
+    // 每道题只算一次（目录接口 scope.legend）：跨文件的题按 薄弱 → 练习中 → 已掌握 归到第一个符合的，四项相加等于总题数
+    const sum = catalog.scope.legend || { done: 0, doing: totals.done, weak: 0, todo: totals.n - totals.done };
     const segs = [["var(--ok)", sum.done], ["var(--primary)", sum.doing], ["var(--warn)", sum.weak]];
     const startSub = h("small");
     const startMain = h("b");
@@ -348,10 +342,10 @@ export async function render(view, { navigate, query }) {
           h("span", { class: "m-meta" }, `${rows.length} 个题库文件 · ${totals.n} 道题`)),
         h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => navigate("/?setup=1") }, "修改")),
       h("div", { class: "m-ring-row" },
-        ring(pct, segs),
+        mRing(pct, segs, [h("b", { class: "num", "data-count": pct }, pct, h("small", null, "%")), h("span", null, "已练")]),
         h("ul", { class: "m-legend" },
           legendItem("var(--ok)", "已掌握", sum.done), legendItem("var(--primary)", "练习中", sum.doing),
-          legendItem("var(--warn)", "正确率低于 70%", sum.weak), legendItem("var(--todo)", "未练", totals.n - totals.done))),
+          legendItem("var(--warn)", "正确率低于 70%", sum.weak), legendItem("var(--todo)", "未练", sum.todo))),
       go,
       h("div", { class: "m-qset", role: "group", "aria-label": "练习设置" },
         h("div", { class: "seg m-seg-count", role: "group", "aria-label": "题量" },
@@ -364,7 +358,7 @@ export async function render(view, { navigate, query }) {
         typeLine, h("span", { class: "m-setline-go" }, "题型和自定义题量")),
       resumable ? h("div", { class: "m-end" }, h("button", { type: "button", class: "btn btn-ghost btn-sm",
         onclick: () => { clearPracticeDraft(); navigate("/"); } }, "结束上次练习")) : null,
-      h("div", { class: "kpis m-kpis", "aria-label": "学习概况" }, kpiItems()));
+      h("div", { class: "kpis m-kpis", "aria-label": "学习概况" }, kpiItems(true)));
     prefSyncers.forEach((fn) => fn());
     return hero;
   }
@@ -550,7 +544,8 @@ export async function render(view, { navigate, query }) {
     return h("section", { class: "card kpis", "aria-label": "学习概况" }, kpiItems());
   }
 
-  function kpiItems() {
+  /** short：手机首卡一行四格放不下长说明，正确率注释缩成「按最近一次」 */
+  function kpiItems(short = false) {
     const max = Math.max(1, ...overview.last7.map((d) => d.count));
     const days = overview.last7.map((d) => d.count).join("、");
     const spark = svg("svg", { class: "chart", viewBox: "0 0 120 28", width: "100%", height: "28", role: "img",
@@ -563,7 +558,7 @@ export async function render(view, { navigate, query }) {
     return [
       kpi("今日已答", overview.today, "题", spark),
       kpi("正确率", overview.accuracy ?? "—", overview.accuracy == null ? "" : "%",
-        h("span", { class: "d" }, "按每题最近一次作答")),
+        h("span", { class: "d" }, short ? "按最近一次" : "按每题最近一次作答")),
       kpi("错题本", overview.wrong_book, "题", h("a", { class: "d", href: "#/wrong" }, "去复习")),
       kpi("连续学习", overview.streak, "天", h("span", { class: "d" }, overview.today ? "今天已打卡" : "今天还没练"))];
   }
@@ -646,28 +641,6 @@ export async function render(view, { navigate, query }) {
   }
 
   return () => { tip.remove(); sheet?.close(); };
-
-  function examChart(exams) {
-    const top = 18, bot = 126, left = 30, w = 270 / Math.max(exams.length, 4);
-    const y = (v) => bot - v / 100 * (bot - top);
-    const label = exams.map((e) => `${fmtDateTime(e.submitted_at).slice(5, 10)} ${Math.round(e.score)} 分`).join("，");
-    return svg("svg", { class: "chart", viewBox: "0 0 300 150", width: "100%", role: "img", "aria-label": `最近模拟考试成绩：${label}` },
-      [0, 60, 100].flatMap((t) => [
-        svg("text", { x: 22, y: y(t) + 4, "text-anchor": "end" }, String(t)),
-        svg("line", { x1: left, x2: 300, y1: y(t), y2: y(t), stroke: t === 60 ? "var(--warn)" : "var(--border-soft)",
-          "stroke-dasharray": t === 60 ? "4 4" : null }),
-      ]),
-      exams.flatMap((e, i) => {
-        const cx = left + w * i + w / 2, v = Math.max(0, Math.min(100, Number(e.score)));
-        const last = i === exams.length - 1;
-        return [
-          svg("rect", { x: cx - 13, y: y(v), width: 26, height: Math.max(1, bot - y(v)), rx: 6,
-            fill: last ? "var(--primary)" : "var(--todo)" }),
-          svg("text", { class: "val", x: cx, y: y(v) - 6, "text-anchor": "middle" }, String(Math.round(v))),
-          svg("text", { x: cx, y: 144, "text-anchor": "middle" }, fmtDateTime(e.submitted_at).slice(5, 10)),
-        ];
-      }));
-  }
 }
 
 /* ---------- 工具 ---------- */
@@ -683,29 +656,6 @@ function outlineRows(catalog) {
 function greeting() {
   const hr = new Date().getHours();
   return hr < 6 ? "夜深了" : hr < 12 ? "上午好" : hr < 14 ? "中午好" : hr < 18 ? "下午好" : "晚上好";
-}
-
-/** 手机首卡圆环：外圈刻度，内圈按已掌握 / 练习中 / 薄弱分段；pct 为已练百分比 */
-function ring(pct, segs) {
-  const size = 132, sw = 12, c = size / 2, r = c - sw / 2 - 9, C = 2 * Math.PI * r;
-  const total = segs.reduce((a, [, v]) => a + v, 0);
-  let off = 0;
-  const arcs = segs.map(([color, v]) => {
-    const len = total ? C * (pct / 100) * (v / total) : 0;
-    const el = svg("circle", { cx: c, cy: c, r, fill: "none", stroke: color, "stroke-width": sw,
-      "stroke-dasharray": `${len.toFixed(2)} ${(C - len).toFixed(2)}`, "stroke-dashoffset": (-off).toFixed(2) });
-    off += len;
-    return el;
-  });
-  const ticks = Array.from({ length: 60 }, (_, i) => {
-    const a = i / 60 * Math.PI * 2, r1 = r + sw / 2 + 3, r2 = r1 + (i % 5 ? 3 : 5.5);
-    return svg("line", { x1: (c + r1 * Math.cos(a)).toFixed(1), y1: (c + r1 * Math.sin(a)).toFixed(1),
-      x2: (c + r2 * Math.cos(a)).toFixed(1), y2: (c + r2 * Math.sin(a)).toFixed(1), class: "tick" });
-  });
-  return h("div", { class: "m-ring" },
-    svg("svg", { viewBox: `0 0 ${size} ${size}`, "aria-hidden": "true" }, ticks,
-      svg("circle", { cx: c, cy: c, r, fill: "none", class: "track", "stroke-width": sw }), arcs),
-    h("div", { class: "m-ring-c" }, h("b", { class: "num", "data-count": pct }, pct, h("small", null, "%")), h("span", null, "已练")));
 }
 
 /** 「甲 · 乙 · 丙」按分隔符分段，每段不换行（手机窄屏不把一个词拆成两行） */
@@ -726,25 +676,4 @@ function kpi(label, value, unit, extra) {
   return h("div", { class: "kpi" }, h("span", { class: "k" }, label),
     h("span", { class: "v", "data-count": typeof value === "number" ? value : null }, String(value),
       unit ? h("small", null, unit) : null), extra);
-}
-
-const SVG_NS = "http://www.w3.org/2000/svg";
-function svg(tag, attrs, ...children) {
-  const el = document.createElementNS(SVG_NS, tag);
-  Object.entries(attrs || {}).forEach(([k, v]) => { if (v != null) el.setAttribute(k, String(v)); });
-  children.flat(Infinity).forEach((c) => { if (c != null) el.append(c instanceof Node ? c : String(c)); });
-  return el;
-}
-
-async function showExamBanner(box, navigate, preloaded) {
-  try {
-    const ongoing = Array.isArray(preloaded)
-      ? preloaded
-      : (await listMyExams()).filter((e) => e.status === "in_progress");
-    mount(box, ongoing.map((e) => h("div", { class: "alert alert-warning row-between" },
-      h("span", null, `你有未交卷的考试「${e.name || e.template_name || e.id}」，截止 ${fmtDateTime(e.deadline_at)}`),
-      h("button", { class: "btn btn-primary btn-sm", onclick: () => navigate(`/exam/${e.id}`) }, "继续作答"))));
-  } catch {
-    // 横幅是辅助信息，失败不打扰主流程
-  }
 }
