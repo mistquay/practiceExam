@@ -3,6 +3,7 @@ import * as authApi from "../api/auth.js";
 import { getUser, setSession } from "../state/session.js";
 import { h, mount } from "./dom.js";
 import { toast } from "./toast.js";
+import { onBack } from "./back-close.js";
 
 let activeClose = null;
 
@@ -116,12 +117,14 @@ export function openPasswordModal({ forced = false, onChanged } = {}) {
     document.removeEventListener("keydown", onKey);
     current.value = next.value = confirm.value = "";
     backdrop.remove();
+    release();
     if (activeClose === close) activeClose = null;
   }
 
   activeClose = close;
   document.addEventListener("keydown", onKey);
   document.body.appendChild(backdrop);
+  const release = onBack(close);
   current.focus();
   return close;
 }

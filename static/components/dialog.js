@@ -1,6 +1,7 @@
 // 统一确认弹窗：替代浏览器原生 confirm，复用 .modal-backdrop / .modal-card 样式。
 // 用法：if (!(await confirmDialog({ title: "交卷", message: "确定交卷吗？" }))) return;
 import { h } from "./dom.js";
+import { onBack } from "./back-close.js";
 
 export function confirmDialog({ title = "请确认", message = "", confirmText = "确定", cancelText = "取消", danger = false } = {}) {
   return new Promise((resolve) => {
@@ -23,12 +24,14 @@ export function confirmDialog({ title = "请确认", message = "", confirmText =
     function close(result) {
       document.removeEventListener("keydown", onKey);
       backdrop.remove();
+      release();
       prevFocus?.focus?.({ preventScroll: true });
       resolve(result);
     }
 
     document.addEventListener("keydown", onKey);
     document.body.appendChild(backdrop);
+    const release = onBack(() => close(false));
     (danger ? cancelBtn : okBtn).focus();
   });
 }

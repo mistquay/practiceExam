@@ -1,6 +1,7 @@
 // 题库文件详情抽屉：是否在考试范围、题型分布、我的进度与练习设置。Esc / 遮罩关闭，焦点在抽屉内循环，关闭后归还。
 import { h, mount } from "./dom.js";
 import { STATE_TEXT, progressState } from "./progress.js";
+import { onBack } from "./back-close.js";
 
 const TYPES = [["单选题", "单选", "t-single"], ["多选题", "多选", "t-multi"], ["判断题", "判断", "t-judge"], ["简答题", "简答", "t-short"]];
 const MODES = [["sequence", "all", "顺序"], ["random", "all", "随机"], ["sequence", "unpracticed", "只练新题"], ["random", "wrong", "只练错题"]];
@@ -20,7 +21,7 @@ export function createSubjectDrawer({ onStart, onToggleSelect }) {
       persons),
     body,
     h("div", { class: "dr-foot" }, toggleBtn, startBtn));
-  let lastFocus = null, current = null;
+  let lastFocus = null, current = null, release = () => {};
 
   closeBtn.addEventListener("click", close);
   scrim.addEventListener("click", close);
@@ -81,6 +82,7 @@ export function createSubjectDrawer({ onStart, onToggleSelect }) {
     el.classList.add("show");
     scrim.classList.add("show");
     el.setAttribute("aria-hidden", "false");
+    release = onBack(close);
     closeBtn.focus();
   }
 
@@ -89,6 +91,7 @@ export function createSubjectDrawer({ onStart, onToggleSelect }) {
     el.classList.remove("show");
     scrim.classList.remove("show");
     el.setAttribute("aria-hidden", "true");
+    release();
     if (lastFocus?.isConnected) lastFocus.focus();
   }
 
