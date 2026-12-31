@@ -16,6 +16,7 @@ import { noteBox, reloadNotes } from "../components/question-note.js";
 import { askAiButton, withAsk } from "../components/ai-panel.js";
 import { wrongPracticePath } from "./wrong-book.js";
 import { paintKey } from "./self-test-review.js";
+import { onBack } from "../components/back-close.js";
 
 const AUTO_NEXT_MS = 1000;
 const PLACEHOLDERS = new Set(["\\", "/", "-", "—", "无"]);
@@ -153,6 +154,22 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
   const submitBtn = h("button", { class: "btn btn-primary", onclick: () => submit() }, "提交本题");
   const revealBtn = h("button", { class: "btn btn-outline", onclick: () => reveal() }, "查看解析");
   const nextBtn = h("button", { class: "btn btn-outline", onclick: () => go(index + 1) }, "下一题");
+  // 手机：「查看解析」放在选项下面，底部操作栏只留上一题 / 提交本题 / 下一题；题号整张格子收进底部抽屉
+  const revealBtnM = h("button", { class: "btn btn-ghost m-only m-reveal", onclick: () => reveal() }, "查看解析");
+  const actionsEl = h("div", { class: "actions practice-actions" }, prevBtn, submitBtn, revealBtn, nextBtn);
+  const navScrim = h("div", { class: "scrim m-only", onclick: () => toggleNavSheet(false) });
+  const navAllBtn = h("button", { type: "button", class: "btn btn-ghost m-only m-nav-all", "aria-expanded": "false",
+    onclick: () => toggleNavSheet(true) }, "全部题号");
+  let sideEl = null;
+  let releaseNav = () => {};
+  function toggleNavSheet(open) {
+    if (!sideEl || sideEl.classList.contains("m-open") === open) return;
+    sideEl.classList.toggle("m-open", open);
+    navScrim.classList.toggle("show", open);
+    navAllBtn.setAttribute("aria-expanded", String(open));
+    if (open) releaseNav = onBack(() => toggleNavSheet(false));
+    else releaseNav();
+  }
   // 练习错题本时可把当前题手动移出错题本；本次练习里再答错会照常重新进入
   const removedIds = new Set();
   const removeBtn = fromWrong ? h("button", { class: "btn btn-ghost", onclick: () => removeCurrent() }, "移出错题本") : null;
@@ -178,9 +195,11 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
     h("div", { class: "practice-layout" },
       h("div", { class: "practice-main" },
         cardBox,
-        h("div", { class: "actions practice-actions" }, prevBtn, submitBtn, revealBtn, nextBtn)),
-      h("aside", { class: "card practice-side", "aria-label": "练习进度" },
-        progressEl, navEl, kbdHint))
+        revealBtnM,
+        actionsEl),
+      sideEl = h("aside", { class: "card practice-side", "aria-label": "练习进度" },
+        h("div", { class: "m-side-head" }, progressEl, navAllBtn), navEl, kbdHint)),
+    navScrim
   );
   document.addEventListener("keydown", onKey);
 
@@ -292,6 +311,9 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
     nextBtn.textContent = index === questions.length - 1 ? "完成" : "下一题";
     submitBtn.disabled = !!r || busy || (kind !== "text" && !readChoice(card));
     revealBtn.disabled = !!r || revealed[index];
+    revealBtnM.disabled = revealBtn.disabled;
+    actionsEl.toggleAttribute("data-answered", !!r);
+    centerNav();
     syncRemoveBtn();
     persist();
   }
@@ -304,6 +326,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
       return;
     }
     if (i < 0) return;
+    toggleNavSheet(false);
     index = i;
     draw();
   }
@@ -331,6 +354,12 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
     } catch (err) {
       toastError(err);
     }
+  }
+
+  // 手机上题号排成一行横滑，当前题居中（电脑上题号区不横向滚动，这里不起作用）
+  function centerNav() {
+    const cur = navEl.children[index];
+    if (cur && navEl.scrollWidth > navEl.clientWidth) navEl.scrollLeft = cur.offsetLeft - navEl.clientWidth / 2 + cur.offsetWidth / 2;
   }
 
   function refreshHeader() {
@@ -362,6 +391,8 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
       mount(feedback, feedbackNodes(question, optimistic, choice));
       submitBtn.disabled = true;
       revealBtn.disabled = true;
+      revealBtnM.disabled = true;
+      actionsEl.toggleAttribute("data-answered", true);
       refreshHeader();
       updateNavItem(navEl, at, navStatus(at));
       syncRemoveBtn();
@@ -416,6 +447,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
   }
 
   function finish() {
+    toggleNavSheet(false);
     disposed = true;
     clearTimeout(autoNextTimer);
     document.removeEventListener("keydown", onKey);
@@ -462,5 +494,5 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
   }
 
   draw();
-  return () => { disposed = true; clearTimeout(autoNextTimer); document.removeEventListener("keydown", onKey); };
+  return () => { toggleNavSheet(false); disposed = true; clearTimeout(autoNextTimer); document.removeEventListener("keydown", onKey); };
 }

@@ -15,6 +15,7 @@ import { trapDiffNode } from "../components/trap-diff.js";
 import { countUp, scoreRing } from "../components/motion.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
 import { askAiButton, refreshAi, withAsk } from "../components/ai-panel.js";
+import { onBack } from "../components/back-close.js";
 
 const PAPER_TYPE_NAMES = { mock: "模拟考试", formal: "正式考试", makeup: "补考" };
 
@@ -64,6 +65,13 @@ function runPaper(view, attemptId, attempt) {
   const side = h("aside", { class: "card practice-side nav-sheet", id: "exam-nav", "aria-label": "答题卡" },
     h("h2", { class: "card-title" }, "答题卡"), sheetSumEl, navEl);
   const { fab, scrim, toggleSheet } = navSheet(side, "exam-nav");
+  // 手机：底部操作栏放「答题卡」和「交卷」（计时条里的交卷、悬浮题号按钮在手机上隐藏）
+  const mSumEl = h("small");
+  const mSubmitBtn = h("button", { type: "button", class: "btn btn-primary", onclick: () => submit(false) }, "交卷");
+  const mBar = h("div", { class: "m-actionbar m-only" },
+    h("button", { type: "button", class: "btn btn-outline m-card-btn", "aria-controls": "exam-nav", onclick: () => toggleSheet(true) },
+      h("span", null, "答题卡", mSumEl)),
+    mSubmitBtn);
 
   const cards = questions.map((q, i) =>
     renderQuestionCard(q, i, {
@@ -77,6 +85,8 @@ function runPaper(view, attemptId, attempt) {
     h(
       "div",
       { class: "exam-bar" },
+      h("a", { class: "m-only m-exam-back", href: "#/mock", "aria-label": "离开作答页（作答已保存在本机，计时不停）",
+        title: "离开作答页（作答已保存在本机，计时不停）" }, h("span", { class: "icon", "data-icon": "back", "aria-hidden": "true" })),
       h("strong", null, title),
       h("span", { role: "timer" }, "剩余 ", timerEl),
       countEl,
@@ -86,7 +96,8 @@ function runPaper(view, attemptId, attempt) {
     statusEl,
     h("div", { class: "paper-layout" }, paperEl, side),
     fab,
-    scrim
+    scrim,
+    mBar
   );
   const markBtns = cards.map((card, i) => {
     const btn = h("button", { type: "button", class: "q-mark", onclick: () => toggleMark(i) });
@@ -156,6 +167,7 @@ function runPaper(view, attemptId, attempt) {
 
   function refreshCounts() {
     countEl.textContent = `已作答 ${filled} / ${questions.length}`;
+    mSumEl.textContent = `未答 ${questions.length - filled} · 标记 ${marked.size}`;
     sheetSumEl.textContent = `已答 ${filled} · 未答 ${questions.length - filled}${marked.size ? ` · 标记 ${marked.size}` : ""}`;
   }
 
@@ -209,6 +221,7 @@ function runPaper(view, attemptId, attempt) {
     submitting = true;
     flushDraft();
     submitBtn.disabled = true;
+    mSubmitBtn.disabled = true;
     cards.forEach(lockCard);
     const responses = questions.map((q) => ({ stable_id: q.stable_id, choice: choices[q.stable_id] || "" }));
     try {
@@ -237,6 +250,7 @@ function runPaper(view, attemptId, attempt) {
       );
       if (!auto) {
         submitBtn.disabled = false;
+        mSubmitBtn.disabled = false;
         cards.forEach((card) => card.querySelectorAll("input, textarea").forEach((el) => (el.disabled = false)));
       }
     }
@@ -289,10 +303,14 @@ function navSheet(side, id) {
   const scrim = h("div", { class: "scrim", onclick: () => toggleSheet(false) });
   const fab = h("button", { type: "button", class: "btn btn-primary nav-fab", "aria-controls": id, "aria-expanded": "false",
     onclick: () => toggleSheet(!side.classList.contains("open")) }, "题号");
+  let release = () => {};
   function toggleSheet(open) {
+    if (side.classList.contains("open") === open) return;
     side.classList.toggle("open", open);
     scrim.classList.toggle("show", open);
     fab.setAttribute("aria-expanded", String(open));
+    if (open) release = onBack(() => toggleSheet(false));
+    else release();
   }
   return { fab, scrim, toggleSheet };
 }
@@ -378,13 +396,17 @@ function renderResult(view, data, questionsIn, localChoices) {
   const filterBtns = Object.entries(FILTER_TEXT).map(([mode, text]) =>
     h("button", { type: "button", class: "btn btn-outline btn-sm", "aria-pressed": "false", disabled: mode === "marked" && !marked.size,
       onclick: () => setFilter(mode) }, text));
-  function setFilter(mode) {
-    filter = filter === mode ? "all" : mode;
+  const mFilterBtns = [["all", "全部"], ["wrong", `只看错题 ${wrongCount}`], ["marked", `只看标记 ${marked.size}`]].map(([mode, text]) =>
+    h("button", { type: "button", class: "chip", "aria-pressed": String(mode === "all"), disabled: mode === "marked" && !marked.size,
+      onclick: () => setFilter(mode, true) }, text));
+  function setFilter(mode, exact = false) {
+    filter = exact ? mode : filter === mode ? "all" : mode;
     filterBtns.forEach((btn, k) => {
       const m = Object.keys(FILTER_TEXT)[k];
       btn.textContent = filter === m ? "显示全部" : FILTER_TEXT[m];
       btn.setAttribute("aria-pressed", String(filter === m));
     });
+    mFilterBtns.forEach((btn, k) => btn.setAttribute("aria-pressed", String(["all", "wrong", "marked"][k] === filter)));
     drawList();
   }
   const shown = (q) => filter === "all" || (filter === "wrong" ? isLost(resultOf(q)) : marked.has(q.stable_id));
@@ -474,6 +496,8 @@ function renderResult(view, data, questionsIn, localChoices) {
     view,
     summary,
     data.exam_mode === "self_service" ? reviewBox : null,
+    questions.length ? h("div", { class: "m-only m-filter-bar" },
+      h("div", { class: "chips", role: "group", "aria-label": "筛选逐题结果" }, mFilterBtns)) : null,
     h(
       "div",
       { class: "paper-layout result-layout" },
@@ -492,7 +516,10 @@ function renderResult(view, data, questionsIn, localChoices) {
       side
     ),
     fab,
-    scrim
+    scrim,
+    h("div", { class: "m-actionbar m-only" },
+      h("button", { type: "button", class: "btn btn-outline", "aria-controls": "result-nav", onclick: () => toggleSheet(true) }, "题号"),
+      h("a", { href: "#/", class: "btn btn-primary" }, "返回学习台"))
   );
   drawList();
   countUp(summary);
