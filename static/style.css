@@ -145,6 +145,17 @@ button {
   display: none !important;
 }
 
+/* 手机专用节点（底部导航、页头、操作栏等，样式见 mobile.css）：电脑和平板上不显示、不占位 */
+@media (min-width: 769px) {
+  .m-only {
+    display: none !important;
+  }
+
+  .m-side-head {
+    display: contents;
+  }
+}
+
 ::selection {
   background: var(--primary);
   color: var(--primary-ink);

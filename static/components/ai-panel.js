@@ -8,6 +8,7 @@ import { confirmDialog } from "./dialog.js";
 import { sourceForm } from "./ai-source.js";
 import { mascotAvatar } from "./mascot.js";
 import { getUser } from "../state/session.js";
+import { onBack } from "./back-close.js";
 
 const PANEL_W = 384;
 const PUSH_MIN_CONTENT = 740; // 让位后内容区至少这么宽才让位，否则盖在上面
@@ -63,6 +64,25 @@ export function aiTopButton() {
   return topBtn;
 }
 
+/** 手机页头入口（≤768px 顶栏不显示，入口放在页头右上）：和顶栏按钮同一套显隐 */
+let mobileBtn = null;
+export function aiMobileButton() {
+  if (!mobileBtn) {
+    mobileBtn = h("button", { type: "button", class: "ai-top m-ai", "aria-label": "AI 答疑", hidden: true,
+      onclick: (e) => { hint?.close(); openAi({ opener: e.currentTarget }); } },
+    h("span", { class: "icon", "data-icon": "ai", "aria-hidden": "true" }), h("span", null, "AI 答疑"));
+  }
+  mobileBtn.hidden = !usable();
+  return mobileBtn;
+}
+
+/** 「我的 → AI 设置」：只在开放自带来源时出现，打开面板直接到「我的 AI 来源」 */
+export const aiOwnAllowed = () => usable() && !!status?.own_allowed;
+export async function openAiSource(from) {
+  await openAi({ opener: from });
+  if (panel?.classList.contains("show") && status?.ready) showSource();
+}
+
 /** 某道题旁边的「问 AI」按钮；getContext 返回 { kind, choice?, attempt_id? } */
 export function askAiButton(stableId, getContext) {
   return h("button", { type: "button", class: "btn btn-sm ai-ask", hidden: !usable(),
@@ -81,7 +101,8 @@ export const aiVisible = usable;
 let hint = null;
 function firstHint() {
   const user = getUser();
-  if (!usable() || hint || !user || !topBtn?.isConnected || !topBtn.offsetParent) return;
+  const anchor = () => [topBtn, mobileBtn].find((b) => b?.isConnected && b.offsetParent);
+  if (!usable() || hint || !user || !anchor()) return;
   const key = `practice-exam:ai-hint:${user.id}`;
   try {
     if (localStorage.getItem(key)) return;
@@ -94,9 +115,10 @@ function firstHint() {
   hint = { close };
   // 等顶栏的范围胶囊、姓名都画好再定位，入口位置才不会再挪
   timer = setTimeout(() => {
-    if (!usable() || !topBtn.offsetParent) return;
+    const at = anchor();
+    if (!usable() || !at) return;
     document.body.append(el);
-    const r = topBtn.getBoundingClientRect();
+    const r = at.getBoundingClientRect();
     const w = el.offsetWidth;
     const ht = el.offsetHeight;
     if (document.documentElement.dataset.nav === "side" && innerWidth >= 1024) {
@@ -177,6 +199,7 @@ export async function openAi({ stableId = null, context: ctx = {}, opener: from 
   opener = from;
   context = ctx || {};
   renderHeadSource();
+  if (!panel.classList.contains("show")) releaseBack = onBack(closeAi);
   panel.classList.add("show");
   layout();
   if (!status.ready) { showSource(); return; }
@@ -191,8 +214,10 @@ export async function openAi({ stableId = null, context: ctx = {}, opener: from 
   showChat();
 }
 
+let releaseBack = () => {};
 export function closeAi() {
   if (!panel) return;
+  if (panel.classList.contains("show")) releaseBack();
   panel.classList.remove("show");
   layout();
   if (opener?.isConnected) opener.focus({ preventScroll: true });

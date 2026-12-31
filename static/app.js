@@ -5,12 +5,15 @@ import { loadSession, revalidateSession, clearSession, getUser, sessionAgeMs } f
 import { canAccess } from "./route-access.js";
 import { resetSelection } from "./state/selection.js";
 import { clearAllDrafts, claimDrafts } from "./state/exam-draft.js";
-import { loadProfile, clearProfile, onProfileChange, profileLabel } from "./state/profile.js";
+import { loadProfile, clearProfile, onProfileChange, profileLabel, cachedProfile } from "./state/profile.js";
+import { loadPracticeDraft } from "./state/practice-draft.js";
+import { loadPrefs } from "./state/home-prefs.js";
+import { myScope, practicePath } from "./components/scope.js";
 import { clearCache } from "./state/cache.js";
 import { h, mount, errorBox, loading } from "./components/dom.js";
 import { openPasswordModal, closePasswordModal } from "./components/password-modal.js";
 import { toastError } from "./components/toast.js";
-import { aiTopButton, refreshAi, resetAi } from "./components/ai-panel.js";
+import { aiTopButton, aiMobileButton, refreshAi, resetAi } from "./components/ai-panel.js";
 
 const routes = [
   { pattern: "/login", load: () => import("./views/login.js"), public: true },
@@ -24,6 +27,7 @@ const routes = [
   { pattern: "/wrong", load: () => import("./views/wrong-book.js") },
   { pattern: "/records", load: () => import("./views/practice-records.js") },
   { pattern: "/history", load: () => import("./views/exam-history.js") },
+  { pattern: "/me", load: () => import("./views/me.js") },
   { pattern: "/admin", load: () => import("./views/admin/index.js"), admin: true },
   { pattern: "/admin/:tab", load: () => import("./views/admin/index.js"), admin: true },
 ];
@@ -33,6 +37,66 @@ const navEl = document.getElementById("main-nav");
 const userEl = document.getElementById("user-info");
 const pwdBanner = h("div", { class: "pwd-banner", hidden: true });
 root.parentNode.insertBefore(pwdBanner, root);
+
+/* ---------- 手机外壳（≤768px；电脑和平板上 .m-only 不显示，见 style.css、mobile.css） ----------
+   页签页（学习台 / 题库 / 考试 / 我的）：页头 + 底部悬浮导航和「继续 / 开始」主按钮；
+   二级页（搜题、错题本、记录、改范围、管理）：页头只有返回；答题、考试作答：都不显示。 */
+const M_TABS = [["/", "学习台", "home"], ["/bank", "题库", "bank"], ["/mock", "考试", "exam"], ["/me", "我的", "user"]];
+const mHead = h("header", { class: "m-head m-only" });
+const mTabs = h("nav", { class: "m-tabbar m-only", "aria-label": "主导航" });
+root.parentNode.insertBefore(mHead, pwdBanner);
+document.body.append(mTabs);
+let lastTab = "/";
+
+function mobileKind(path, query) {
+  if (path === "/practice" || path.startsWith("/exam/")) return "full";
+  if (path === "/" && query.get("setup") === "1") return "sub";
+  return M_TABS.some(([href]) => href === path) ? "tab" : "sub";
+}
+
+/** 底部主按钮：有本范围的练习草稿就继续，否则按学习台的练习设置开始 */
+function fabResume() {
+  const draft = loadPracticeDraft();
+  const prof = cachedProfile();
+  return !!(draft && prof && String(draft.bankId) === String(prof.bank_id));
+}
+function fabGo() {
+  if (fabResume()) return navigate("/practice?resume=1");
+  const scope = myScope(cachedProfile());
+  if (!scope) return navigate("/?setup=1");
+  const p = loadPrefs();
+  navigate(practicePath(scope, { source: p.source, order: p.order, count: p.count, qtypes: p.qtypes }));
+}
+
+function renderMobileChrome(user) {
+  const { path, query } = parseHash();
+  const kind = user ? mobileKind(path, query) : "";
+  if (kind) document.documentElement.dataset.m = kind;
+  else delete document.documentElement.dataset.m;
+  if (!kind || kind === "full") { mount(mHead); mount(mTabs); return; }
+  if (kind === "sub") {
+    mount(mHead, h("button", { type: "button", class: "m-back", onclick: () => navigate(lastTab) },
+      h("span", { class: "icon", "data-icon": "back", "aria-hidden": "true" }), "返回"));
+    mount(mTabs);
+    return;
+  }
+  lastTab = path;
+  const [, title] = M_TABS.find(([href]) => href === path);
+  mount(mHead,
+    h("h1", { class: "m-title" }, title),
+    path === "/" || path === "/bank"
+      ? h("a", { class: "m-icon-btn", href: "#/search", "aria-label": "搜题", title: "搜题" },
+        h("span", { class: "icon", "data-icon": "search", "aria-hidden": "true" }))
+      : null,
+    aiMobileButton());
+  const resume = fabResume();
+  mount(mTabs,
+    h("div", { class: "m-tabs" }, M_TABS.filter(([href]) => canAccess(match(href)?.route, user)).map(([href, text, icon]) =>
+      h("a", { href: `#${href}`, class: href === path ? "on" : null, "aria-current": href === path ? "page" : null },
+        h("span", { class: "icon", "data-icon": icon, "aria-hidden": "true" }), h("span", null, text)))),
+    h("button", { type: "button", class: "m-fab", onclick: fabGo, "aria-label": resume ? "继续上次练习" : "开始练习" },
+      h("span", { class: "icon", "data-icon": "play", "aria-hidden": "true" }), h("span", null, resume ? "继续" : "开始")));
+}
 
 function syncPasswordBanner() {
   const user = getUser();
@@ -147,6 +211,7 @@ const booted = () => document.documentElement.removeAttribute("data-boot");
 function renderChrome() {
   booted();
   const user = getUser();
+  renderMobileChrome(user);
   if (!user) {
     chromeUserKey = "";
     mount(navEl);
@@ -266,6 +331,7 @@ function resetLocalState() {
   mount(root);
   mount(navEl);
   mount(userEl);
+  renderMobileChrome(null);
   syncPasswordBanner();
   resetSelection();
   clearProfile();
@@ -352,7 +418,7 @@ async function render() {
     const mod = await route.load();
     if (revision !== renderRevision) return;
     mount(root, view);
-    const dispose = await mod.render(view, { params, query, navigate, onLogin: handleLogin });
+    const dispose = await mod.render(view, { params, query, navigate, onLogin: handleLogin, logout, syncPasswordBanner });
     if (revision === renderRevision) {
       cleanup = dispose;
       announceView(view);
