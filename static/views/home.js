@@ -12,6 +12,8 @@ import { scopeParams, myScope, practicePath, scopeSubjects } from "../components
 import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
 import { h, mount, loading, errorBox, fmtDateTime } from "../components/dom.js";
 import { countUp } from "../components/motion.js";
+import { loadPrefs, savePrefs, clampCount, MAX_COUNT } from "../state/home-prefs.js";
+import { onBack } from "../components/back-close.js";
 
 const QTYPE_OPTIONS = [
   ["单选题", "单选"],
@@ -28,43 +30,6 @@ const SOURCE_OPTIONS = [
   ["unpracticed", "只练新题"],
   ["all", "全部题目"],
 ];
-const PREFS_KEY = "practice-exam:home-practice-prefs";
-const MAX_COUNT = 200;
-
-function clampCount(val) {
-  const n = Math.trunc(Number(val));
-  if (!Number.isFinite(n) || n < 1) return 20;
-  return Math.min(MAX_COUNT, n);
-}
-
-function loadPrefs(scopeTypes) {
-  const avail = QTYPE_OPTIONS.map(([t]) => t).filter((t) => (scopeTypes?.[t] || 0) > 0);
-  try {
-    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || "null");
-    if (raw && typeof raw === "object") {
-      const picked = Array.isArray(raw.qtypes) ? raw.qtypes.filter((t) => avail.includes(t)) : [];
-      return {
-        qtypes: picked.length === avail.length ? [] : picked,
-        count: clampCount(raw.count),
-        order: raw.order === "random" ? "random" : "sequence",
-        source: raw.source === "all" ? "all" : "unpracticed",
-      };
-    }
-  } catch { /* 无存储时用默认配置 */ }
-  return { qtypes: [], count: 20, order: "sequence", source: "unpracticed" };
-}
-
-function savePrefs(prefs) {
-  try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({
-      qtypes: prefs.qtypes,
-      count: prefs.count,
-      order: prefs.order,
-      source: prefs.source,
-    }));
-  } catch { /* 存储不可用时仅本次生效 */ }
-}
-
 export async function render(view, { navigate, query }) {
   const cached = cachedProfile();
   const hasWarmData = !!(cached?.profile
@@ -105,12 +70,16 @@ export async function render(view, { navigate, query }) {
   let quickReqId = 0;
   let resumeSubEl = null;
   let resumeMainEl = null;
+  let notifyPrefs = () => {};
+  const prefSyncers = []; // 手机首卡和设置抽屉跟着同一份设置刷新
+  let sheet = null;
 
   const banner = h("div");
   showExamBanner(banner, navigate, overview.ongoing_exams);
 
   mount(view,
     banner,
+    mobileHero(),
     h("div", { class: "home" },
       h("div", { class: "home-main" },
         planCard(),
@@ -259,6 +228,7 @@ export async function render(view, { navigate, query }) {
       return { val, btn };
     });
 
+    notifyPrefs = onPrefsChange;
     function onPrefsChange({ qtypesChanged, keepInput = false }) {
       allChip.setAttribute("aria-pressed", String(prefs.qtypes.length === 0));
       typeChips.forEach(({ code, btn }) => btn.setAttribute("aria-pressed", String(prefs.qtypes.includes(code))));
@@ -267,6 +237,7 @@ export async function render(view, { navigate, query }) {
       sourceBtns.forEach(({ val, btn }) => btn.setAttribute("aria-pressed", String(prefs.source === val)));
       orderBtns.forEach(({ val, btn }) => btn.setAttribute("aria-pressed", String(prefs.order === val)));
       savePrefs(prefs);
+      prefSyncers.forEach((fn) => fn());
       syncPrimaryCta();
       syncQuickDynamic();
       if (qtypesChanged) fillQuickCounts();
@@ -329,6 +300,134 @@ export async function render(view, { navigate, query }) {
         draft ? h("button", { type: "button", class: "btn btn-ghost btn-sm",
           onclick: () => { clearPracticeDraft(); navigate("/"); } }, "结束上次练习") : null,
         h("button", { type: "button", class: "btn btn-outline", onclick: () => navigate("/mock") }, "按考试范围模拟考试")));
+  }
+
+  /* ---------- 手机首卡：范围、圆环、继续练习、常用设置、概况（电脑上隐藏，电脑仍用 planCard） ---------- */
+  function mobileHero() {
+    const name = getUser()?.name || "";
+    const draft = loadPracticeDraft();
+    const resumable = draft && String(draft.bankId) === String(data.bank_id);
+    const pct = totals.n ? Math.round(totals.done / totals.n * 100) : 0;
+    // 已练题数按文件状态归类（同一题在两个文件里时各算一次）；未练 = 范围去重总数 - 已练
+    const sum = { done: 0, doing: 0, weak: 0 };
+    rows.forEach((r) => {
+      const st = progressState(r);
+      if (st === "done") sum.done += r.practiced;
+      else if (st === "weak") sum.weak += r.practiced;
+      else sum.doing += r.practiced;
+    });
+    const segs = [["var(--ok)", sum.done], ["var(--primary)", sum.doing], ["var(--warn)", sum.weak]];
+    const startSub = h("small");
+    const startMain = h("b");
+    const go = resumable
+      ? h("button", { type: "button", class: "m-go", onclick: () => navigate("/practice?resume=1") },
+        h("span", { class: "m-go-ic", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "play" })),
+        h("span", { class: "m-go-t" }, h("b", null, "继续上次练习"),
+          h("small", null, `第 ${Math.max(0, draft.ids.indexOf(draft.currentId)) + 1} / ${draft.ids.length} 题`)),
+        h("span", { class: "icon", "data-icon": "arrow", "aria-hidden": "true" }))
+      : h("button", { type: "button", class: "m-go", onclick: () => navigate(practicePath(scope, {
+        source: prefs.source, order: prefs.order, count: prefs.count, qtypes: prefs.qtypes })) },
+      h("span", { class: "m-go-ic", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "play" })),
+      h("span", { class: "m-go-t" }, startMain, startSub),
+      h("span", { class: "icon", "data-icon": "arrow", "aria-hidden": "true" }));
+    const segBtn = (label, on, set) => {
+      const btn = h("button", { type: "button", onclick: () => { set(); notifyPrefs({ qtypesChanged: false }); } }, label);
+      prefSyncers.push(() => btn.setAttribute("aria-pressed", String(on())));
+      return btn;
+    };
+    const typeLine = h("span");
+    prefSyncers.push(() => {
+      startMain.textContent = `开始练习 · ${prefs.count} 题`;
+      mount(startSub, nw(`${sourceText()} · ${qtypesText()} · ${orderText()}`));
+      typeLine.textContent = `题型：${prefs.qtypes.length ? qtypesText() : "全部"}${COUNT_PRESETS.includes(prefs.count) ? "" : ` · 自定义 ${prefs.count} 题`}`;
+    });
+    const hero = h("section", { class: "card m-hero m-only", "aria-label": "当前范围与进度" },
+      scope.outsourcing ? null : h("p", { class: "m-greet" }, `${greeting()}${name ? `，${name}` : ""}`),
+      h("div", { class: "m-scope" },
+        h("div", null, h("span", { class: "m-label" }, "考试范围"), h("b", null, nw(profileLabel(data))),
+          h("span", { class: "m-meta" }, `${rows.length} 个题库文件 · ${totals.n} 道题`)),
+        h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => navigate("/?setup=1") }, "修改")),
+      h("div", { class: "m-ring-row" },
+        ring(pct, segs),
+        h("ul", { class: "m-legend" },
+          legendItem("var(--ok)", "已掌握", sum.done), legendItem("var(--primary)", "练习中", sum.doing),
+          legendItem("var(--warn)", "正确率低于 70%", sum.weak), legendItem("var(--todo)", "未练", totals.n - totals.done))),
+      go,
+      h("div", { class: "m-qset", role: "group", "aria-label": "练习设置" },
+        h("div", { class: "seg m-seg-count", role: "group", "aria-label": "题量" },
+          COUNT_PRESETS.map((num) => segBtn(`${num} 题`, () => prefs.count === num, () => { prefs.count = num; }))),
+        h("div", { class: "seg", role: "group", "aria-label": "出题范围" },
+          SOURCE_OPTIONS.map(([val, label]) => segBtn(label, () => prefs.source === val, () => { prefs.source = val; }))),
+        h("div", { class: "seg", role: "group", "aria-label": "出题顺序" },
+          ORDER_OPTIONS.map(([val, label]) => segBtn(label, () => prefs.order === val, () => { prefs.order = val; })))),
+      h("button", { type: "button", class: "m-setline", onclick: openSheet, "aria-haspopup": "dialog" },
+        typeLine, h("span", { class: "m-setline-go" }, "题型和自定义题量")),
+      resumable ? h("div", { class: "m-end" }, h("button", { type: "button", class: "btn btn-ghost btn-sm",
+        onclick: () => { clearPracticeDraft(); navigate("/"); } }, "结束上次练习")) : null,
+      h("div", { class: "kpis m-kpis", "aria-label": "学习概况" }, kpiItems()));
+    prefSyncers.forEach((fn) => fn());
+    return hero;
+  }
+
+  /** 题型、自定义题量的底部抽屉（手机）：挂到 body，遮罩 / Esc / 返回键关闭 */
+  function openSheet(e) {
+    if (sheet) return;
+    const opener = e.currentTarget;
+    const all = h("button", { type: "button", class: "chip", onclick: () => { prefs.qtypes = []; notifyPrefs({ qtypesChanged: true }); } }, "全部",
+      h("span", { class: "num" }, String(totals.n)));
+    const types = QTYPE_OPTIONS.map(([code, label]) => {
+      const cnt = scopeTypes[code] || 0;
+      const btn = h("button", { type: "button", class: "chip", disabled: cnt === 0, onclick: () => {
+        const next = new Set(prefs.qtypes);
+        if (next.has(code)) next.delete(code);
+        else next.add(code);
+        prefs.qtypes = next.size === 0 || next.size >= availableTypes.length ? [] : availableTypes.filter((t) => next.has(t));
+        notifyPrefs({ qtypesChanged: true });
+      } }, label, h("span", { class: "num" }, String(cnt)));
+      return { code, btn };
+    });
+    const custom = h("input", { type: "number", class: "input pref-count-input", min: 1, max: MAX_COUNT, step: 1, inputmode: "numeric",
+      value: String(prefs.count), "aria-label": "自定义练习题量（1到200）",
+      oninput: () => {
+        const raw = Number(custom.value);
+        if (Number.isInteger(raw) && raw >= 1 && raw <= MAX_COUNT) { prefs.count = raw; notifyPrefs({ qtypesChanged: false }); }
+      },
+      onblur: () => { prefs.count = clampCount(custom.value); custom.value = String(prefs.count); notifyPrefs({ qtypesChanged: false }); } });
+    const sync = () => {
+      all.setAttribute("aria-pressed", String(prefs.qtypes.length === 0));
+      types.forEach(({ code, btn }) => btn.setAttribute("aria-pressed", String(prefs.qtypes.includes(code))));
+      if (document.activeElement !== custom) custom.value = String(prefs.count);
+    };
+    prefSyncers.push(sync);
+    sync();
+    const done = h("button", { type: "button", class: "btn btn-primary", onclick: () => close() }, "完成");
+    const panel = h("div", { class: "m-sheet m-only", role: "dialog", "aria-modal": "true", "aria-labelledby": "m-sheet-title" },
+      h("div", { class: "m-sheet-head" }, h("h2", { id: "m-sheet-title" }, "练习设置"),
+        h("button", { type: "button", class: "icon-btn", "aria-label": "关闭", onclick: () => close() }, h("span", { class: "icon", "data-icon": "close" }))),
+      h("div", { class: "m-sheet-body" },
+        h("h3", null, "题型", h("small", null, "可多选，全选或全不选都算全部")),
+        h("div", { class: "chips", role: "group", "aria-label": "选择练习题型" }, all, types.map((x) => x.btn)),
+        h("h3", null, "自定义题量"),
+        h("label", { class: "pref-custom" }, custom, h("span", { class: "hint" }, "题（1–200）")),
+        h("p", { class: "hint" }, "题量 10 / 20 / 50 / 100、只练新题或全部、顺序或随机在首卡上直接点。")),
+      h("div", { class: "m-sheet-foot" }, done));
+    const scrim = h("div", { class: "m-sheet-scrim m-only", onclick: () => close() });
+    const onKey = (ev) => { if (ev.key === "Escape") close(); };
+    document.body.append(scrim, panel);
+    document.addEventListener("keydown", onKey);
+    const release = onBack(() => close());
+    done.focus({ preventScroll: true });
+    function close() {
+      if (!sheet) return;
+      sheet = null;
+      prefSyncers.splice(prefSyncers.indexOf(sync), 1);
+      document.removeEventListener("keydown", onKey);
+      scrim.remove();
+      panel.remove();
+      release();
+      if (opener.isConnected) opener.focus({ preventScroll: true });
+    }
+    sheet = { close };
   }
 
   function bigOnes() {
@@ -410,8 +509,9 @@ export async function render(view, { navigate, query }) {
         : h("tr", null, h("td", { colspan: 6 }, h("div", { class: "empty" }, h("b", null, "没有符合条件的题库文件"), "换个筛选看看。"))));
     }
     draw();
-    return h("section", { class: "card", "aria-labelledby": "outline-title" },
+    return h("section", { class: "card home-outline", "aria-labelledby": "outline-title" },
       h("div", { class: "row-between" }, h("h2", { class: "card-title", id: "outline-title" }, "我的考试范围"), seg),
+      h("div", { class: "m-only m-band" }, strip(), scale()),
       h("div", { class: "table-scroll" }, h("table", { class: "otable otable-home" },
         h("thead", null, h("tr", null, h("th", null, "题库文件"), h("th", { class: "hide-s" }, "分类"),
           h("th", { class: "r hide-s" }, "题数"), h("th", { class: "col-prog" }, "进度"),
@@ -447,6 +547,10 @@ export async function render(view, { navigate, query }) {
 
   /* ---------- 右侧：概况、快速练习、模拟考试 ---------- */
   function kpiCard() {
+    return h("section", { class: "card kpis", "aria-label": "学习概况" }, kpiItems());
+  }
+
+  function kpiItems() {
     const max = Math.max(1, ...overview.last7.map((d) => d.count));
     const days = overview.last7.map((d) => d.count).join("、");
     const spark = svg("svg", { class: "chart", viewBox: "0 0 120 28", width: "100%", height: "28", role: "img",
@@ -456,12 +560,12 @@ export async function render(view, { navigate, query }) {
       return svg("rect", { x: i * 17.5, y: 28 - hgt, width: 12, height: hgt, rx: 2,
         fill: i === 6 ? "var(--primary)" : "var(--border)" });
     }));
-    return h("section", { class: "card kpis", "aria-label": "学习概况" },
+    return [
       kpi("今日已答", overview.today, "题", spark),
       kpi("正确率", overview.accuracy ?? "—", overview.accuracy == null ? "" : "%",
         h("span", { class: "d" }, "按每题最近一次作答")),
       kpi("错题本", overview.wrong_book, "题", h("a", { class: "d", href: "#/wrong" }, "去复习")),
-      kpi("连续学习", overview.streak, "天", h("span", { class: "d" }, overview.today ? "今天已打卡" : "今天还没练")));
+      kpi("连续学习", overview.streak, "天", h("span", { class: "d" }, overview.today ? "今天已打卡" : "今天还没练"))];
   }
 
   function quickCard() {
@@ -541,7 +645,7 @@ export async function render(view, { navigate, query }) {
         h("a", { class: "btn btn-ghost btn-sm", href: "#/history" }, "全部考试记录")));
   }
 
-  return () => tip.remove();
+  return () => { tip.remove(); sheet?.close(); };
 
   function examChart(exams) {
     const top = 18, bot = 126, left = 30, w = 270 / Math.max(exams.length, 4);
@@ -579,6 +683,39 @@ function outlineRows(catalog) {
 function greeting() {
   const hr = new Date().getHours();
   return hr < 6 ? "夜深了" : hr < 12 ? "上午好" : hr < 14 ? "中午好" : hr < 18 ? "下午好" : "晚上好";
+}
+
+/** 手机首卡圆环：外圈刻度，内圈按已掌握 / 练习中 / 薄弱分段；pct 为已练百分比 */
+function ring(pct, segs) {
+  const size = 132, sw = 12, c = size / 2, r = c - sw / 2 - 9, C = 2 * Math.PI * r;
+  const total = segs.reduce((a, [, v]) => a + v, 0);
+  let off = 0;
+  const arcs = segs.map(([color, v]) => {
+    const len = total ? C * (pct / 100) * (v / total) : 0;
+    const el = svg("circle", { cx: c, cy: c, r, fill: "none", stroke: color, "stroke-width": sw,
+      "stroke-dasharray": `${len.toFixed(2)} ${(C - len).toFixed(2)}`, "stroke-dashoffset": (-off).toFixed(2) });
+    off += len;
+    return el;
+  });
+  const ticks = Array.from({ length: 60 }, (_, i) => {
+    const a = i / 60 * Math.PI * 2, r1 = r + sw / 2 + 3, r2 = r1 + (i % 5 ? 3 : 5.5);
+    return svg("line", { x1: (c + r1 * Math.cos(a)).toFixed(1), y1: (c + r1 * Math.sin(a)).toFixed(1),
+      x2: (c + r2 * Math.cos(a)).toFixed(1), y2: (c + r2 * Math.sin(a)).toFixed(1), class: "tick" });
+  });
+  return h("div", { class: "m-ring" },
+    svg("svg", { viewBox: `0 0 ${size} ${size}`, "aria-hidden": "true" }, ticks,
+      svg("circle", { cx: c, cy: c, r, fill: "none", class: "track", "stroke-width": sw }), arcs),
+    h("div", { class: "m-ring-c" }, h("b", { class: "num", "data-count": pct }, pct, h("small", null, "%")), h("span", null, "已练")));
+}
+
+/** 「甲 · 乙 · 丙」按分隔符分段，每段不换行（手机窄屏不把一个词拆成两行） */
+function nw(text) {
+  const parts = text.split(" · ");
+  return parts.flatMap((part, i) => [h("span", { class: "nw" }, i < parts.length - 1 ? `${part} ·` : part), i < parts.length - 1 ? " " : null]);
+}
+
+function legendItem(color, text, value) {
+  return h("li", null, h("i", { style: `background:${color}` }), h("span", null, text), h("b", { class: "num" }, value));
 }
 
 function legend(color, text) {
