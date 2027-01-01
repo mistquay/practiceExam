@@ -43,6 +43,11 @@ export function fmtDate(value) {
   return value ? String(value).slice(0, 10) : "—";
 }
 
+/** 「甲 · 乙 · 丙」按分隔符分段，每段不换行，不把一个词拆成两行；at 是可以断开的分隔符，默认只有「 · 」 */
+export function nw(text, at = / (·) /g) {
+  return text.replace(at, " $1\n").split("\n").flatMap((part, i) => [i ? " " : null, h("span", { class: "nw" }, part)]);
+}
+
 /** 滚动到元素：尊重系统「减少动态效果」设置（CSS 的 scroll-behavior 管不到 JS 指定的 smooth） */
 export function scrollToEl(el) {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

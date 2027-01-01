@@ -5,7 +5,7 @@ import { loadSession, revalidateSession, clearSession, getUser, sessionAgeMs } f
 import { canAccess } from "./route-access.js";
 import { resetSelection } from "./state/selection.js";
 import { clearAllDrafts, claimDrafts } from "./state/exam-draft.js";
-import { loadProfile, clearProfile, onProfileChange, profileLabel, cachedProfile } from "./state/profile.js";
+import { loadProfile, clearProfile, onProfileChange, cachedProfile } from "./state/profile.js";
 import { loadPracticeDraft } from "./state/practice-draft.js";
 import { loadPrefs } from "./state/home-prefs.js";
 import { myScope, practicePath } from "./components/scope.js";
@@ -13,7 +13,8 @@ import { clearCache } from "./state/cache.js";
 import { h, mount, errorBox, loading } from "./components/dom.js";
 import { openPasswordModal, closePasswordModal } from "./components/password-modal.js";
 import { toastError } from "./components/toast.js";
-import { aiTopButton, aiMobileButton, refreshAi, resetAi } from "./components/ai-panel.js";
+import { aiMobileButton, refreshAi, resetAi } from "./components/ai-panel.js";
+import { renderTopbar, syncTopbar, clearTopbar, topbarReady } from "./components/topbar.js";
 
 const routes = [
   { pattern: "/login", load: () => import("./views/login.js"), public: true },
@@ -36,8 +37,6 @@ const routes = [
 ];
 
 const root = document.getElementById("app");
-const navEl = document.getElementById("main-nav");
-const userEl = document.getElementById("user-info");
 const pwdBanner = h("div", { class: "pwd-banner", hidden: true });
 root.parentNode.insertBefore(pwdBanner, root);
 
@@ -198,16 +197,6 @@ async function ensureSession() {
   return true;
 }
 
-function syncNavActive(path) {
-  navEl.querySelectorAll("a[href]").forEach((a) => {
-    const href = (a.getAttribute("href") || "").replace(/^#/, "");
-    const active = href === "/" ? path === "/" : path.startsWith(href);
-    a.classList.toggle("active", active);
-    if (active) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
-  });
-}
-
 // 首帧的 data-boot 让顶栏先隐身（见 index.html），会话有了结论再显示
 const booted = () => document.documentElement.removeAttribute("data-boot");
 
@@ -217,106 +206,24 @@ function renderChrome() {
   renderMobileChrome(user);
   if (!user) {
     chromeUserKey = "";
-    mount(navEl);
-    mount(userEl);
+    clearTopbar();
     syncPasswordBanner();
     return;
   }
   const { path } = parseHash();
   const key = `${user.id}:${user.role}:${user.name || ""}:${user.employee_no || ""}`;
   syncPasswordBanner();
-  if (chromeUserKey === key && navEl.children.length > 0 && userEl.children.length > 0) {
-    // 同一账号切页仅增量更新导航高亮，不卸载重建顶栏 DOM（零闪烁）。
-    syncNavActive(path);
-    return;
+  // 同一账号切页只更新高亮，不重建顶栏 DOM（零闪烁）
+  if (chromeUserKey !== key || !topbarReady()) {
+    chromeUserKey = key;
+    renderTopbar({ user, navigate, logout,
+      openPassword: () => openPasswordModal({ forced: !!getUser()?.must_change_password, onChanged: syncPasswordBanner }) });
   }
-  chromeUserKey = key;
-  mount(
-    navEl,
-    NAV_LINKS.filter(([href]) => canAccess(match(href)?.route, user)).map(([href, text, icon]) => {
-      const active = href === "/" ? path === "/" : path.startsWith(href);
-      return h("a", { href: `#${href}`, "data-icon": icon, class: active ? "active" : null,
-        "aria-current": active ? "page" : null }, text);
-    })
-  );
-  const name = user.name || user.employee_no || "";
-  mount(
-    userEl,
-    aiTopButton(),
-    dirChip,
-    h("span", { class: "user-name", title: `${name}（${user.employee_no || ""}）` },
-      h("span", { class: "avatar", "aria-hidden": "true" }, name.slice(0, 1)), h("span", null, name)),
-    h(
-      "div",
-      { class: "user-actions" },
-      navToggle(),
-      h("button", {
-        type: "button",
-        class: "icon-btn",
-        title: "修改密码",
-        "aria-label": "修改密码",
-        onclick: () => openPasswordModal({ forced: !!getUser()?.must_change_password, onChanged: syncPasswordBanner }),
-      }, h("span", { class: "icon", "data-icon": "key" })),
-      h("button", { type: "button", class: "icon-btn", title: "退出登录", "aria-label": "退出登录", onclick: logout },
-        h("span", { class: "icon", "data-icon": "logout" }))
-    )
-  );
+  syncTopbar(path);
 }
 
-// 顶栏「我的考试范围」胶囊：范围加载或变化时更新；点击进入修改范围
-const dirLabel = h("span", { class: "t" });
-const dirChip = h("button", { type: "button", class: "chip-dir", hidden: true, title: "修改考试范围",
-  onclick: () => navigate("/?setup=1") },
-h("span", { class: "dot", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "star" })), dirLabel);
-onProfileChange((data) => {
-  dirLabel.textContent = profileLabel(data);
-  dirChip.hidden = !data?.profile;
-  dirChip.title = `考试范围：${dirLabel.textContent}，点击修改`;
-  dirChip.setAttribute("aria-label", dirChip.title);
-  // 外包练习草稿的键跟着范围走：范围拿到后再刷新一次手机主按钮「继续 / 开始」
-  if (getUser()) renderMobileChrome(getUser());
-});
-
-const NAV_LINKS = [
-  ["/", "学习台", "home"],
-  ["/bank", "题库", "bank"],
-  ["/search", "搜题", "search"],
-  ["/mock", "模拟考试", "exam"],
-  ["/wrong", "错题本", "wrong"],
-  ["/favorites", "收藏", "star"],
-  ["/notes", "笔记", "note"],
-  ["/records", "练习记录", "records"],
-  ["/history", "考试记录", "history"],
-  ["/admin", "管理", "admin"],
-];
-
-// 导航位置（顶部胶囊 / 左侧竖栏）只影响宽屏，记在本机；index.html 在首帧前已恢复
-const NAV_KEY = "practice-exam:nav-position";
-function navToggle() {
-  const side = () => document.documentElement.dataset.nav === "side";
-  const label = () => (side() ? "导航放到顶部" : "导航放到左侧");
-  const icon = h("span", { class: "icon" });
-  const btn = h("button", { type: "button", class: "icon-btn nav-toggle", onclick: toggle }, icon);
-  function sync() {
-    icon.dataset.icon = side() ? "layout-top" : "layout-side";
-    btn.title = label();
-    btn.setAttribute("aria-label", label());
-  }
-  function toggle() {
-    const next = side() ? "top" : "side";
-    try { localStorage.setItem(NAV_KEY, next); } catch { /* 无存储时仅本次生效 */ }
-    const apply = () => {
-      if (next === "side") document.documentElement.dataset.nav = "side";
-      else delete document.documentElement.dataset.nav;
-      sync();
-    };
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (document.startViewTransition && !reduce) document.startViewTransition(apply);
-    else apply();
-  }
-  sync();
-  return btn;
-}
+// 外包练习草稿的键跟着范围走：范围拿到后再刷新一次手机主按钮「继续 / 开始」
+onProfileChange(() => { if (getUser()) renderMobileChrome(getUser()); });
 
 async function logout() {
   clearAllDrafts();
@@ -336,8 +243,7 @@ function resetLocalState() {
   closePasswordModal();
   clearSession();
   mount(root);
-  mount(navEl);
-  mount(userEl);
+  clearTopbar();
   renderMobileChrome(null);
   syncPasswordBanner();
   resetSelection();
@@ -372,8 +278,7 @@ async function render() {
     booted();
     chromeUserKey = "";
     clearSession();
-    mount(navEl);
-    mount(userEl);
+    clearTopbar();
     resetSelection();
     clearProfile();
     clearCache();
@@ -381,8 +286,7 @@ async function render() {
   } else if (!canFastPass) {
     chromeUserKey = "";
     mount(root, loading());
-    mount(navEl);
-    mount(userEl);
+    clearTopbar();
     const ready = await ensureSession();
     if (revision !== renderRevision) return;
     if (!ready) {

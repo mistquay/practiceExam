@@ -9,7 +9,7 @@ import { getUser } from "../state/session.js";
 import { renderOnboard } from "../components/onboard.js";
 import { scopeParams, myScope, practicePath, scopeSubjects } from "../components/scope.js";
 import { subjectProgress, progressState, STATE_TEXT } from "../components/progress.js";
-import { h, mount, loading, errorBox } from "../components/dom.js";
+import { h, mount, loading, errorBox, nw } from "../components/dom.js";
 import { countUp } from "../components/motion.js";
 import { loadPrefs, savePrefs, clampCount, MAX_COUNT } from "../state/home-prefs.js";
 import { loadStudy } from "../state/study-progress.js";
@@ -69,10 +69,8 @@ export async function render(view, { navigate, query }) {
   const outlineBody = h("tbody");
   const quickCounts = {};
   let quickReqId = 0;
-  let resumeSubEl = null;
-  let resumeMainEl = null;
   let notifyPrefs = () => {};
-  const prefSyncers = []; // 手机首卡和设置抽屉跟着同一份设置刷新
+  const prefSyncers = []; // 开始按钮、手机首卡和设置抽屉跟着同一份设置刷新
   let sheet = null;
 
   const banner = h("div");
@@ -112,11 +110,6 @@ export async function render(view, { navigate, query }) {
   function selectedPoolTotal() {
     if (!prefs.qtypes.length) return totals.n;
     return prefs.qtypes.reduce((sum, t) => sum + (scopeTypes[t] || 0), 0);
-  }
-
-  function syncPrimaryCta() {
-    if (resumeSubEl) resumeSubEl.textContent = `${sourceText()} · ${qtypesText()} · ${orderText()}`;
-    if (resumeMainEl) resumeMainEl.textContent = `开始练习 · ${prefs.count} 题`;
   }
 
   function syncQuickDynamic() {
@@ -249,7 +242,6 @@ export async function render(view, { navigate, query }) {
       orderBtns.forEach(({ val, btn }) => btn.setAttribute("aria-pressed", String(prefs.order === val)));
       savePrefs(prefs);
       prefSyncers.forEach((fn) => fn());
-      syncPrimaryCta();
       syncQuickDynamic();
       if (qtypesChanged) fillQuickCounts();
     }
@@ -273,44 +265,63 @@ export async function render(view, { navigate, query }) {
           h("div", { class: "seg pref-order", role: "group", "aria-label": "出题顺序" }, orderBtns.map((x) => x.btn)))));
   }
 
+  /** 「开始练习 / 继续上次练习」大按钮（手机首卡、电脑主卡共用）；文字跟着练习设置变 */
+  function startButton() {
+    const draft = loadPracticeDraft();
+    const resumable = draft && String(draft.bankId) === String(data.bank_id);
+    const main = h("b");
+    const sub = h("small");
+    if (resumable) {
+      main.textContent = "继续上次练习";
+      sub.textContent = `第 ${Math.max(0, draft.ids.indexOf(draft.currentId)) + 1} / ${draft.ids.length} 题`;
+    } else {
+      const sync = () => {
+        // 只在「· N 题」前面断行，不把「开始练习」拆开
+        mount(main, h("span", { class: "nw" }, "开始练习"), " ", h("span", { class: "nw" }, `· ${prefs.count} 题`));
+        mount(sub, nw(`${sourceText()} · ${qtypesText()} · ${orderText()}`));
+      };
+      prefSyncers.push(sync);
+      sync();
+    }
+    return h("button", { type: "button", class: "m-go", onclick: () => navigate(resumable ? "/practice?resume=1" : practicePath(scope, {
+      source: prefs.source, order: prefs.order, count: prefs.count, qtypes: prefs.qtypes })) },
+    h("span", { class: "m-go-ic", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "play" })),
+    h("span", { class: "m-go-t" }, main, sub),
+    h("span", { class: "icon", "data-icon": "arrow", "aria-hidden": "true" }));
+  }
+
+  /** 圆环和四项数字（手机首卡、电脑主卡共用） */
+  function ringRow() {
+    const pct = totals.n ? Math.round(totals.done / totals.n * 100) : 0;
+    // 每道题只算一次（目录接口 scope.legend）：跨文件的题按 薄弱 → 练习中 → 已掌握 归到第一个符合的，四项相加等于总题数
+    const sum = catalog.scope.legend || { done: 0, doing: totals.done, weak: 0, todo: totals.n - totals.done };
+    const segs = [["var(--ok)", sum.done], ["var(--primary)", sum.doing], ["var(--warn)", sum.weak]];
+    return h("div", { class: "m-ring-row" },
+      mRing(pct, segs, [h("b", { class: "num", "data-count": pct }, pct, h("small", null, "%")), h("span", null, "已练")]),
+      h("ul", { class: "m-legend" },
+        legendItem("var(--ok)", "已掌握", sum.done), legendItem("var(--primary)", "练习中", sum.doing),
+        legendItem("var(--warn)", "正确率低于 70%", sum.weak), legendItem("var(--todo)", "未练", sum.todo)));
+  }
+
+  /* 电脑主卡：范围和修改入口 → 圆环 + 开始 / 看题 → 各文件进度条 → 练习设置 → 其余操作 */
   function planCard() {
     const name = getUser()?.name || "";
-    const pct = totals.n ? Math.round(totals.done / totals.n * 100) : 0;
-    const draft = loadPracticeDraft();
-    let resume;
-    if (draft && String(draft.bankId) === String(data.bank_id)) {
-      resume = h("button", { type: "button", class: "resume", onclick: () => navigate("/practice?resume=1") },
-        h("span", null, h("small", null, "继续上次练习"),
-          h("b", null, `第 ${Math.max(0, draft.ids.indexOf(draft.currentId)) + 1} / ${draft.ids.length} 题`)),
-        h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })));
-    } else {
-      resumeSubEl = h("small", null, `${sourceText()} · ${qtypesText()} · ${orderText()}`);
-      resumeMainEl = h("b", null, `开始练习 · ${prefs.count} 题`);
-      resume = h("button", { type: "button", class: "resume",
-        onclick: () => navigate(practicePath(scope, {
-          source: prefs.source, order: prefs.order, count: prefs.count, qtypes: prefs.qtypes,
-        })) },
-        h("span", null, resumeSubEl, resumeMainEl),
-        h("span", { class: "go", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "arrow" })));
-    }
-    return h("section", { class: "card plan", "aria-labelledby": "plan-title" },
-      h("h1", { id: "plan-title" }, scope.outsourcing ? profileLabel(data) : `${greeting()}${name ? `，${name}` : ""}`),
-      h("p", { class: "plan-lead" }, scope.outsourcing ? null : ["你的考试范围是 ", h("b", null, profileLabel(data)), "："], "共 ",
-        h("b", { class: "num" }, rows.length), " 个题库文件、", h("b", { class: "num" }, totals.n), " 道题，已练 ",
-        h("b", { class: "num" }, totals.done), " 道，还有 ", h("b", { class: "num" }, totals.n - totals.done), " 道没做过。"),
-      h("div", { class: "strip-wrap" },
-        h("div", { class: "strip-top" },
-          h("div", { class: "big", "data-count": pct }, pct, h("small", null, "% 已练")),
-          h("div", { class: "legend", "aria-hidden": "true" },
-            legend("var(--ok)", "已掌握"), legend("var(--primary)", "练习中"),
-            legend("var(--warn)", "正确率低于 70%"), legend("var(--todo)", "未练"))),
-        strip(),
-        scale()),
+    const label = nw(profileLabel(data), / ([·+]) /g);
+    return h("section", { class: "card plan home-plan", "aria-labelledby": "plan-title" },
+      scope.outsourcing ? null : h("h1", { id: "plan-title" }, `${greeting()}${name ? `，${name}` : ""}`),
+      h("div", { class: "plan-scope" },
+        h("span", { class: "plan-k" }, "考试范围"),
+        h("div", { class: "plan-scope-line" },
+          scope.outsourcing ? h("h1", { id: "plan-title" }, label) : h("b", null, label),
+          h("button", { type: "button", class: "btn btn-outline btn-sm", "aria-label": "修改考试范围", onclick: () => navigate("/?setup=1") }, "修改")),
+        h("span", { class: "plan-meta" }, nw(`${rows.length} 个题库文件 · ${totals.n} 道题 · 已练 ${totals.done} 道 · 还有 ${totals.n - totals.done} 道没做过`))),
+      h("div", { class: "plan-main" }, ringRow(), h("div", { class: "plan-cta" }, startButton(), studyEntry())),
+      h("div", { class: "strip-wrap" }, strip(), scale()),
       prefsBar(),
-      h("div", { class: "actions" }, resume, studyEntry(),
-        draft ? h("button", { type: "button", class: "btn btn-ghost btn-sm",
-          onclick: () => { clearPracticeDraft(); navigate("/"); } }, "结束上次练习") : null,
-        h("button", { type: "button", class: "btn btn-outline", onclick: () => navigate("/mock") }, "按考试范围模拟考试")));
+      h("div", { class: "actions plan-more" },
+        h("button", { type: "button", class: "btn btn-outline", onclick: () => navigate("/mock") }, "按考试范围模拟考试"),
+        loadPracticeDraft() ? h("button", { type: "button", class: "btn btn-ghost",
+          onclick: () => { clearPracticeDraft(); navigate("/"); } }, "结束上次练习") : null));
   }
 
   /* ---------- 手机首卡：范围、圆环、继续练习、常用设置、概况（电脑上隐藏，电脑仍用 planCard） ---------- */
@@ -318,23 +329,6 @@ export async function render(view, { navigate, query }) {
     const name = getUser()?.name || "";
     const draft = loadPracticeDraft();
     const resumable = draft && String(draft.bankId) === String(data.bank_id);
-    const pct = totals.n ? Math.round(totals.done / totals.n * 100) : 0;
-    // 每道题只算一次（目录接口 scope.legend）：跨文件的题按 薄弱 → 练习中 → 已掌握 归到第一个符合的，四项相加等于总题数
-    const sum = catalog.scope.legend || { done: 0, doing: totals.done, weak: 0, todo: totals.n - totals.done };
-    const segs = [["var(--ok)", sum.done], ["var(--primary)", sum.doing], ["var(--warn)", sum.weak]];
-    const startSub = h("small");
-    const startMain = h("b");
-    const go = resumable
-      ? h("button", { type: "button", class: "m-go", onclick: () => navigate("/practice?resume=1") },
-        h("span", { class: "m-go-ic", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "play" })),
-        h("span", { class: "m-go-t" }, h("b", null, "继续上次练习"),
-          h("small", null, `第 ${Math.max(0, draft.ids.indexOf(draft.currentId)) + 1} / ${draft.ids.length} 题`)),
-        h("span", { class: "icon", "data-icon": "arrow", "aria-hidden": "true" }))
-      : h("button", { type: "button", class: "m-go", onclick: () => navigate(practicePath(scope, {
-        source: prefs.source, order: prefs.order, count: prefs.count, qtypes: prefs.qtypes })) },
-      h("span", { class: "m-go-ic", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": "play" })),
-      h("span", { class: "m-go-t" }, startMain, startSub),
-      h("span", { class: "icon", "data-icon": "arrow", "aria-hidden": "true" }));
     const segBtn = (label, on, set) => {
       const btn = h("button", { type: "button", onclick: () => { set(); notifyPrefs({ qtypesChanged: false }); } }, label);
       prefSyncers.push(() => btn.setAttribute("aria-pressed", String(on())));
@@ -342,9 +336,6 @@ export async function render(view, { navigate, query }) {
     };
     const typeLine = h("span");
     prefSyncers.push(() => {
-      // 只在「· N 题」前面断行，不把「开始练习」拆开
-      mount(startMain, h("span", { class: "nw" }, "开始练习"), " ", h("span", { class: "nw" }, `· ${prefs.count} 题`));
-      mount(startSub, nw(`${sourceText()} · ${qtypesText()} · ${orderText()}`));
       typeLine.textContent = `题型：${prefs.qtypes.length ? qtypesText() : "全部"}${COUNT_PRESETS.includes(prefs.count) ? "" : ` · 自定义 ${prefs.count} 题`}`;
     });
     const hero = h("section", { class: "card m-hero m-only", "aria-label": "当前范围与进度" },
@@ -353,12 +344,8 @@ export async function render(view, { navigate, query }) {
         h("div", null, h("span", { class: "m-label" }, "考试范围"), h("b", null, nw(profileLabel(data))),
           h("span", { class: "m-meta" }, `${rows.length} 个题库文件 · ${totals.n} 道题`)),
         h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => navigate("/?setup=1") }, "修改")),
-      h("div", { class: "m-ring-row" },
-        mRing(pct, segs, [h("b", { class: "num", "data-count": pct }, pct, h("small", null, "%")), h("span", null, "已练")]),
-        h("ul", { class: "m-legend" },
-          legendItem("var(--ok)", "已掌握", sum.done), legendItem("var(--primary)", "练习中", sum.doing),
-          legendItem("var(--warn)", "正确率低于 70%", sum.weak), legendItem("var(--todo)", "未练", sum.todo))),
-      go,
+      ringRow(),
+      startButton(),
       studyEntry(),
       h("div", { class: "m-qset", role: "group", "aria-label": "练习设置" },
         h("div", { class: "seg m-seg-count", role: "group", "aria-label": "题量" },
@@ -548,7 +535,7 @@ export async function render(view, { navigate, query }) {
         h("span", { class: "num" }, `${r.practiced}/${r.n}`),
         scope.outsourcing && r.practiced > 0 && h("small", { class: "scope-accuracy" }, `正确率 ${r.accuracy}%`))),
       h("td", { class: "r num hide-s" }, r.practiced ? `${r.accuracy}%` : "—"),
-      h("td", { class: "r" }, h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: go },
+      h("td", { class: "r" }, h("button", { type: "button", class: "btn btn-ghost btn-sm btn-row", onclick: go },
         r.practiced === 0 ? "开始" : finished ? "复习" : "继续")));
   }
 
@@ -671,18 +658,8 @@ function greeting() {
   return hr < 6 ? "夜深了" : hr < 12 ? "上午好" : hr < 14 ? "中午好" : hr < 18 ? "下午好" : "晚上好";
 }
 
-/** 「甲 · 乙 · 丙」按分隔符分段，每段不换行（手机窄屏不把一个词拆成两行） */
-function nw(text) {
-  const parts = text.split(" · ");
-  return parts.flatMap((part, i) => [h("span", { class: "nw" }, i < parts.length - 1 ? `${part} ·` : part), i < parts.length - 1 ? " " : null]);
-}
-
 function legendItem(color, text, value) {
   return h("li", null, h("i", { style: `background:${color}` }), h("span", null, text), h("b", { class: "num" }, value));
-}
-
-function legend(color, text) {
-  return h("span", null, h("i", { style: `background:${color}` }), text);
 }
 
 function kpi(label, value, unit, extra) {

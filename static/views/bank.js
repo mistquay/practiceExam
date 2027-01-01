@@ -182,15 +182,15 @@ export async function render(view, { navigate }) {
       h("td", { class: "c-prog" }, h("div", { class: "prog" }, h("div", { class: `bar ${st}` }, h("i", { style: `width:${v.n ? v.practiced / v.n * 100 : 0}%` })),
         h("span", { class: "num" }, v.practiced ? [h("span", { class: "m-hide" }, `${STATE_TEXT[st]} `), `${v.practiced}/${v.n}`] : "未开始"))),
       h("td", { class: "r c-act" },
-        h("button", { type: "button", class: "btn btn-ghost btn-sm", title: "直接看题目、答案和解析", onclick: () => navigate(`/study?file=${s.id}`) }, "看题"),
-        h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: go },
+        h("button", { type: "button", class: "btn btn-ghost btn-sm btn-line", title: "直接看题目、答案和解析", onclick: () => navigate(`/study?file=${s.id}`) }, "看题"),
+        h("button", { type: "button", class: "btn btn-ghost btn-sm btn-row", onclick: go },
         v.practiced === 0 ? "练习" : v.practiced >= v.n ? "复习" : "继续")));
   }
 
   function protectedRows() {
     const pre = catalog.quick_counts ? catalog.quick_counts.protected : null;
     const cnt = h("span", { class: "num" }, pre != null ? String(pre) : "…");
-    const btn = h("button", { type: "button", class: "btn btn-ghost btn-sm", disabled: pre == null ? true : pre === 0,
+    const btn = h("button", { type: "button", class: "btn btn-ghost btn-sm btn-row", disabled: pre == null ? true : pre === 0,
       onclick: () => navigate(practicePath(scope, { tags: ["protected"], order: "random", count: 20 })) }, "只练保命题");
     if (pre == null) {
       fetchPracticeFilters({ ...scopeParams(scope), facets: false, tags: ["protected"] })

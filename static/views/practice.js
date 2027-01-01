@@ -359,9 +359,12 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
     }
   }
 
-  // 手机上题号排成一行横滑，当前题居中（电脑上题号区不横向滚动，这里不起作用）
+  // 当前题号居中：手机上题号排成一行横滑，电脑上题号多时题号区上下滚动
   function centerNav() {
     const cur = navEl.children[index];
+    if (cur && getComputedStyle(navEl).overflowY === "auto") {
+      navEl.scrollTop += cur.getBoundingClientRect().top - navEl.getBoundingClientRect().top - (navEl.clientHeight - cur.offsetHeight) / 2;
+    }
     if (cur && navEl.scrollWidth > navEl.clientWidth) navEl.scrollLeft = cur.offsetLeft - navEl.clientWidth / 2 + cur.offsetWidth / 2;
   }
 
@@ -463,15 +466,16 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
       : `共 ${questions.length} 题，已答 ${s.done} 题，答对 ${s.right} / ${s.graded} 题。`;
     const primaryIsAgain = !hasWrong && !!againPath;
     const pct = s.graded ? Math.round(s.right / s.graded * 100) : 0;
-    // 手机：大圆环 + 汇总，按钮排成列表行（顺序和出现条件与电脑相同）；电脑仍用下面的卡片
+    const ring = () => mRing(pct, [["var(--ok)", 1]], s.graded
+      ? [h("b", { class: "num", "data-count": pct }, pct, h("small", null, "%")), h("span", null, "正确率")]
+      : [h("b", { class: "num" }, "—"), h("span", null, "本次没有可自动判分的题")]);
+    // 手机：大圆环 + 汇总，按钮排成列表行（顺序和出现条件与电脑相同）；电脑用下面的卡片
     const row = (text, onclick, icon, strong = false) => h("button", { type: "button", class: `m-row${strong ? " strong" : ""}`, onclick },
       h("span", { class: "m-row-ic", "aria-hidden": "true" }, h("span", { class: "icon", "data-icon": icon })),
       h("span", { class: "m-row-t" }, text), h("span", { class: "icon chev", "data-icon": "chevron", "aria-hidden": "true" }));
     const mobileDone = h("section", { class: "m-only m-done" },
       h("div", { class: "card m-done-card" },
-        mRing(pct, [["var(--ok)", 1]], s.graded
-          ? [h("b", { class: "num", "data-count": pct }, pct, h("small", null, "%")), h("span", null, "正确率")]
-          : [h("b", { class: "num" }, "—"), h("span", null, "本次没有可自动判分的题")]),
+        ring(),
         h("h1", { class: "card-title" }, "本次练习完成"),
         h("p", null, summaryText)),
       h("div", { class: "card m-list" },
@@ -484,35 +488,35 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
     mount(
       view,
       mobileDone,
-      h("section", { class: "card result-summary practice-done" },
-        h("h1", { class: "card-title" }, "本次练习完成"),
-        h("div", { class: "score-line" },
-          h("span", { class: "score" }, s.graded ? Math.round(s.right / s.graded * 100) : "—"),
-          h("span", { class: "hint" }, s.graded ? "% 正确率" : "本次没有可自动判分的题")),
-        h("p", null, summaryText),
-        h("div", { class: "actions" },
-          hasWrong
-            ? h("button", {
+      h("section", { class: "card practice-done" },
+        ring(),
+        h("div", null,
+          h("h1", null, "本次练习完成"),
+          h("p", null, summaryText),
+          h("div", { class: "actions" },
+            hasWrong
+              ? h("button", {
+                type: "button",
+                class: "btn btn-primary",
+                onclick: () => onReplay(wrongQuestions.slice(), "练习 · 只练本次错题"),
+              }, `只练本次错题（${wrongQuestions.length} 题）`)
+              : null,
+            h("button", {
               type: "button",
-              class: "btn btn-primary",
-              onclick: () => onReplay(wrongQuestions.slice(), "练习 · 只练本次错题"),
-            }, `只练本次错题（${wrongQuestions.length} 题）`)
-            : null,
-          h("button", {
-            type: "button",
-            class: !hasWrong && !againPath ? "btn btn-primary" : "btn btn-outline",
-            onclick: () => onReplay(questions.slice(), "练习 · 重练本次题目"),
-          }, "重练本次题目"),
-          againPath
-            ? h("button", {
-              type: "button",
-              class: primaryIsAgain ? "btn btn-primary" : "btn btn-outline",
-              onclick: () => navigate(againPath),
-            }, "再练一组")
-            : null,
-          h("button", { type: "button", class: "btn btn-ghost", onclick: () => navigate(wrongPracticePath(String(bankId))) }, "练习错题本"),
-          h("button", { type: "button", class: "btn btn-ghost", onclick: () => navigate("/wrong") }, "查看错题本"),
-          h("button", { type: "button", class: "btn btn-ghost", onclick: () => navigate("/") }, "返回学习台")))
+              class: !hasWrong && !againPath ? "btn btn-primary" : "btn btn-outline",
+              onclick: () => onReplay(questions.slice(), "练习 · 重练本次题目"),
+            }, "重练本次题目"),
+            againPath
+              ? h("button", {
+                type: "button",
+                class: primaryIsAgain ? "btn btn-primary" : "btn btn-outline",
+                onclick: () => navigate(againPath),
+              }, "再练一组")
+              : null),
+          h("div", { class: "actions" },
+            h("button", { type: "button", class: "btn btn-ghost", onclick: () => navigate(wrongPracticePath(String(bankId))) }, "练习错题本"),
+            h("button", { type: "button", class: "btn btn-ghost", onclick: () => navigate("/wrong") }, "查看错题本"),
+            h("button", { type: "button", class: "btn btn-ghost", onclick: () => navigate("/") }, "返回学习台"))))
     );
   }
 

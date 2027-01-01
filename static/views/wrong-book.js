@@ -97,7 +97,7 @@ export async function render(view, { navigate }) {
               h("span", { class: "nw" }, `最近答错 ${shortDateTime(r.last_wrong_at)}`))] },
           { title: "题型", key: "qtype", card: "hide" },
           { title: "错误次数", key: "wrong_count", card: "hide" },
-          { title: "最近答错", render: (r) => fmtDateTime(r.last_wrong_at), card: "hide" },
+          { title: "最近答错", render: (r) => shortDateTime(r.last_wrong_at), card: "hide" },
           { title: "连续答对", render: streak, card: "hide" },
           { title: "操作", card: "act", render: (r) => h("div", { class: "actions-inline" },
             askAiButton(r.stable_id, () => ({ kind: "wrong", choice: r.last_answer || "" })),
@@ -124,7 +124,7 @@ export async function render(view, { navigate }) {
   load();
 }
 
-/** 手机错题卡片用：今年的时间省掉年份（12-31 11:13），往年保留年份 */
+/** 今年的时间省掉年份（12-31 11:13），往年保留年份；省下的宽度给题干 */
 function shortDateTime(value) {
   const full = fmtDateTime(value);
   return full.startsWith(`${new Date().getFullYear()}-`) ? full.slice(5) : full;

@@ -5,7 +5,7 @@ import { loadProfile, profileLabel } from "../state/profile.js";
 import { getUser } from "../state/session.js";
 import { openPasswordModal } from "../components/password-modal.js";
 import { aiOwnAllowed, openAiSource, whenAi } from "../components/ai-panel.js";
-import { h, mount, loading, errorBox } from "../components/dom.js";
+import { h, mount, loading, errorBox, nw } from "../components/dom.js";
 
 export async function render(view, { navigate, logout, syncPasswordBanner }) {
   // 电脑和平板没有「我的」：原入口都在顶栏和导航里
@@ -35,8 +35,7 @@ export async function render(view, { navigate, logout, syncPasswordBanner }) {
         h("span", { class: "me-avatar", "aria-hidden": "true" }, name.slice(0, 1)),
         h("div", null, h("b", null, name), h("span", null, [user.employee_no, user.role === "admin" ? "管理员" : null].filter(Boolean).join(" · ")))),
       h("div", { class: "me-scope" },
-        h("div", null, h("small", null, "当前考试范围"), h("b", null, label
-          ? label.split(" · ").flatMap((part, i, all) => [h("span", { class: "nw" }, i < all.length - 1 ? `${part} ·` : part), " "]) : "还没有设置考试范围")),
+        h("div", null, h("small", null, "当前考试范围"), h("b", null, label ? nw(label) : "还没有设置考试范围")),
         h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => navigate("/?setup=1") }, label ? "修改" : "去设置"))),
     h("section", { class: "card me-grid", "aria-label": "常用入口" },
       tile("wrong", "错题本", overview ? `${overview.wrong_book} 题` : null, () => navigate("/wrong"), "warn"),

@@ -55,10 +55,9 @@ export function resetAi() {
 let topBtn = null;
 export function aiTopButton() {
   if (!topBtn) {
-    // 带文字的彩色按钮；窄处只留图标和「AI」
     topBtn = h("button", { type: "button", class: "ai-top", title: "AI 答疑", "aria-label": "AI 答疑", hidden: true,
       onclick: (e) => { hint?.close(); openAi({ opener: e.currentTarget }); } },
-    h("span", { class: "icon", "data-icon": "ai", "aria-hidden": "true" }), h("span", null, "AI", h("span", { class: "ai-top-more" }, " 答疑")));
+    h("span", { class: "icon", "data-icon": "ai", "aria-hidden": "true" }), h("span", null, "AI 答疑"));
   }
   topBtn.hidden = !usable();
   return topBtn;

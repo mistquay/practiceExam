@@ -1,0 +1,1601 @@
+/* 电脑和平板（≥769px）。index.html 用 media="(min-width: 769px)" 引入，手机不生效。
+   和手机版是同一个产品：同样的圆环、开始按钮、字母方块选项、蓝色题干头部；版面按宽屏排。
+   结构：顶栏 → 左侧导航 → 通用 → 学习台 → 题库 → 题目 → 练习 / 看题 → 考试 / 成绩 → 列表页 → 管理后台。 */
+
+/* ---------- 顶栏 ---------- */
+
+.topbar {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 50;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 14px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
+}
+
+.topbar-inner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 64px;
+  padding: 8px 12px 8px 16px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+/* 不靠压缩：放不下由 topbar.js 收起文字或收进「更多」 */
+.topbar-inner > * {
+  flex: none;
+}
+
+/* 减少动态效果时全站会带上 0.01ms 的过渡，字号要下一帧才变；topbar.js 当场量宽度，这里关掉过渡 */
+.brand {
+  transition: none;
+}
+
+/* 第一档收起「搜题」两个字，第二档再收起站名（图标都还在） */
+[data-tight] .top-search > span:last-child {
+  display: none;
+}
+
+[data-tight="2"] .brand {
+  gap: 0;
+  font-size: 0;
+}
+
+/* 站标用蓝底：暗色时深色底会变浅，白色对勾看不见 */
+.brand::before {
+  background-color: #2b62f0;
+}
+
+.main-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.main-nav a,
+.drop-btn,
+.top-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.main-nav a:hover,
+.drop-btn:hover,
+.drop.open > .drop-btn,
+.top-search:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.main-nav a.active,
+.drop-btn.active,
+.top-search.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+/* 导航图标：自绘描边图标做遮罩，颜色跟随文字；顶部直接显示的项不带图标，菜单和左侧模式带 */
+.main-nav a::before {
+  content: "";
+  display: none;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.user-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.top-search {
+  border: 1px solid var(--border-soft);
+}
+
+[data-tight] .top-search {
+  justify-content: center;
+  width: 40px;
+  padding: 0;
+}
+
+.ai-top {
+  min-height: 40px;
+  padding: 0 16px 0 13px;
+  font-size: 0.9375rem;
+}
+
+/* ---------- 下拉菜单（记录、更多、头像） ---------- */
+
+.drop {
+  position: relative;
+}
+
+.drop-caret {
+  width: 14px;
+  height: 14px;
+  margin: 0 -3px 0 -2px;
+  transition: transform 0.18s ease;
+}
+
+.drop.open > .drop-btn .drop-caret {
+  transform: rotate(180deg);
+}
+
+.drop-panel {
+  display: none;
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  z-index: 5;
+  min-width: 176px;
+  padding: 6px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+}
+
+.drop.open > .drop-panel {
+  display: grid;
+  gap: 2px;
+  animation: drop-in 0.16s var(--ease);
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.main-nav .drop-panel a {
+  gap: 10px;
+  min-height: 42px;
+  padding: 0 14px 0 12px;
+  border-radius: 12px;
+}
+
+.main-nav .drop-panel a::before {
+  display: block;
+}
+
+/* 「记录」被收进「更多」时，两项直接列在里面 */
+.drop-panel .drop,
+.drop-panel .drop > .drop-panel {
+  display: contents;
+}
+
+.drop-panel .drop > .drop-btn {
+  display: none;
+}
+
+/* ---------- 头像菜单 ---------- */
+
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--m-go);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.acct-btn {
+  gap: 4px;
+  padding: 0 8px 0 2px;
+}
+
+.acct > .drop-panel {
+  left: auto;
+  right: 0;
+  width: 332px;
+  padding: 8px;
+}
+
+.acct-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 10px;
+}
+
+.acct-who .avatar {
+  width: 44px;
+  height: 44px;
+  font-size: 18px;
+}
+
+.acct-who > div {
+  min-width: 0;
+  display: grid;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.acct-who div > span,
+.acct-scope > span {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.acct-scope {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 6px;
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.acct-scope b {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.acct-scope-btn {
+  justify-self: start;
+  min-height: 34px;
+  margin-top: 6px;
+  padding: 0 14px;
+  border: 1px solid var(--primary-line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.acct-scope-btn:hover {
+  border-color: var(--primary);
+}
+
+.acct-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.acct-row:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* 窄屏固定顶部导航；搜题在左侧模式里是导航的一项 */
+.side-only {
+  display: none !important;
+}
+
+@media (max-width: 1023px) {
+  .nav-toggle {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .main-nav a,
+  .drop-btn,
+  .top-search,
+  .acct-row,
+  .acct-scope-btn {
+    min-height: 44px;
+  }
+}
+
+/* ---------- 导航放左侧（≥1024px） ---------- */
+
+@media (min-width: 1024px) {
+  :root[data-nav="side"] {
+    --sticky-top: 16px;
+  }
+
+  :root[data-nav="side"] .topbar {
+    position: fixed;
+    top: calc(14px + env(safe-area-inset-top, 0px));
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    width: var(--side-w);
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  :root[data-nav="side"] .topbar-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    height: 100%;
+    padding: 18px 12px 12px;
+    border-radius: 24px;
+  }
+
+  :root[data-nav="side"] .brand {
+    padding: 0 8px;
+  }
+
+  /* 窗口很矮时只有导航这一段滚动，底部的账号区一直看得到 */
+  :root[data-nav="side"] .main-nav {
+    flex: 0 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  :root[data-nav="side"] .main-nav a {
+    gap: 12px;
+    flex: none;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: 14px;
+  }
+
+  :root[data-nav="side"] .main-nav a::before {
+    display: block;
+  }
+
+  :root[data-nav="side"] .side-only {
+    display: inline-flex !important;
+  }
+
+  :root[data-nav="side"] .top-search,
+  :root[data-nav="side"] .drop > .drop-btn {
+    display: none;
+  }
+
+  :root[data-nav="side"] .drop,
+  :root[data-nav="side"] .nav-records > .drop-panel {
+    display: contents;
+  }
+
+  :root[data-nav="side"] .user-info {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin: auto 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-soft);
+  }
+
+  :root[data-nav="side"] .acct > .drop-panel {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 6px;
+    position: static;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    animation: none;
+  }
+
+  :root[data-nav="side"] :is(.acct-who, .acct-scope, .nav-toggle) {
+    grid-column: 1 / -1;
+  }
+
+  :root[data-nav="side"] .acct-who {
+    gap: 10px;
+    padding: 0 6px 6px;
+  }
+
+  :root[data-nav="side"] .acct-who .avatar {
+    width: 36px;
+    height: 36px;
+    font-size: 15px;
+  }
+
+  :root[data-nav="side"] .acct-row {
+    min-height: 38px;
+    padding: 0 8px;
+    gap: 6px;
+    font-size: 0.875rem;
+    white-space: nowrap;
+  }
+
+  :root[data-nav="side"] .acct-row .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  :root[data-nav="side"] .pwd-banner {
+    max-width: none;
+    margin: 0 0 0.5rem;
+    padding-top: 1rem;
+    padding-left: calc(var(--side-w) + 40px + env(safe-area-inset-left, 0px));
+    padding-right: max(28px, env(safe-area-inset-right, 0px));
+  }
+
+  :root[data-nav="side"] .container {
+    max-width: none;
+    margin: 0;
+    padding-top: 1.5rem;
+    padding-left: calc(var(--side-w) + 40px + env(safe-area-inset-left, 0px));
+    padding-right: max(28px, env(safe-area-inset-right, 0px));
+  }
+
+  /* 内容在导航右侧区域里居中，左右留白对称；放宽到 1360px，题目行宽不至于太长 */
+  :root[data-nav="side"] .container > .view,
+  :root[data-nav="side"] .pwd-banner > * {
+    max-width: 1360px;
+    margin-inline: auto;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 880px) {
+  :root[data-nav="side"] .topbar-inner {
+    gap: 8px;
+    padding-top: 12px;
+  }
+
+  :root[data-nav="side"] .main-nav a {
+    min-height: 34px;
+  }
+
+  :root[data-nav="side"] .acct-scope {
+    padding: 8px 10px;
+  }
+
+  :root[data-nav="side"] .acct-row {
+    min-height: 34px;
+  }
+
+  :root[data-nav="side"] .acct-scope-btn {
+    min-height: 30px;
+    margin-top: 2px;
+  }
+}
+
+/* ---------- 通用：标题、卡片、表头、按钮、小字统一 ---------- */
+
+.nw {
+  white-space: nowrap;
+}
+
+.page-head {
+  align-items: center;
+  padding: 0.5rem 0 1.1rem;
+}
+
+.page-head h1,
+.view > .card:first-child > h1.card-title,
+.view > .card:first-child > .row-between h1.card-title {
+  font-size: 1.625rem;
+  font-weight: 800;
+}
+
+.card {
+  padding: 1.5rem;
+  border-radius: 22px;
+}
+
+.card.login-card,
+.card.onboard {
+  padding: 2rem;
+}
+
+.card.kpis {
+  padding: 14px;
+}
+
+.card-title {
+  font-size: 1.125rem;
+}
+
+.card-count {
+  font-size: 1rem;
+}
+
+.btn-sm {
+  min-height: 36px;
+  padding: 0 1rem;
+  font-size: 0.875rem;
+}
+
+/* 辅助小字不小于 13px */
+.hint,
+.badge,
+.tag,
+.kpi .k,
+.kpi .d,
+.kpi .v small,
+.quick small,
+.prog,
+.otable .sub,
+.q-meta,
+.q-mark,
+.q-fav,
+.kbd-hint,
+.strip-scale,
+.study-entry small,
+.pref-label,
+.practice-prefs .chip,
+.practice-prefs .seg button,
+.chip .num,
+.choice small,
+.dock .sum small,
+.dr-body h3 {
+  font-size: max(0.8125rem, 13px);
+}
+
+.q-fav,
+.q-mark {
+  min-height: 30px;
+  padding: 0 0.7rem;
+}
+
+.table th,
+.otable th {
+  padding: 10px 12px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.otable th {
+  border-bottom: 0;
+}
+
+.otable th:first-child {
+  border-radius: 12px 0 0 12px;
+}
+
+.otable th:last-child {
+  border-radius: 0 12px 12px 0;
+}
+
+.table td,
+.otable td {
+  padding: 12px;
+}
+
+.table-cards td {
+  font-size: 0.9375rem;
+}
+
+.otable tr.grp td {
+  padding: 18px 12px 6px;
+  font-size: 0.8125rem;
+}
+
+.otable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* 表格里的时间、题型、次数不折行，省下的宽度都给题干 */
+.table-cards td:not(.c-main) {
+  white-space: nowrap;
+}
+
+.table-cards td.c-main {
+  width: 100%;
+  min-width: 6em;
+}
+
+/* 表格按自己拿到的宽度排（左侧导航、右栏、AI 面板都会占地方），不看窗口宽度 */
+.table-wrap,
+.table-scroll {
+  container-type: inline-size;
+}
+
+/* 窄时日期和时间分两行，名称和右端的操作都放得下 */
+@container (max-width: 900px) {
+  .table-cards :is(th, td) {
+    padding-inline: 8px;
+  }
+
+  .table-cards td:is([data-label="开始"], [data-label="交卷"], [data-label="得分"], :first-child:not(.c-main)) {
+    white-space: normal;
+  }
+
+  /* 放得下完整日期，只在日期和时间之间断开 */
+  .table-cards td:is([data-label="开始"], [data-label="交卷"], :first-child:not(.c-main)) {
+    min-width: 7.3em;
+  }
+
+  .table-cards td[data-label="得分"] {
+    min-width: 5.5em;
+  }
+}
+
+@container (max-width: 700px) {
+  .table-cards :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .table-cards td:not(.c-main) {
+    font-size: 0.875rem;
+  }
+}
+
+.cell-stem {
+  max-width: none;
+  line-height: 1.6;
+}
+
+/* 表格行里的操作：浅蓝是主要操作，描边是次要操作 */
+.btn-line {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.btn-line:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--surface);
+  color: var(--primary);
+}
+
+.btn-row {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.btn-row:hover:not(:disabled) {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+/* ---------- 学习台 ---------- */
+
+.home-plan {
+  position: relative;
+  container-type: inline-size;
+  overflow: hidden;
+}
+
+.home-plan::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--m-glow);
+  pointer-events: none;
+}
+
+.home-plan > * {
+  position: relative;
+}
+
+.plan-scope {
+  display: grid;
+  gap: 2px;
+}
+
+h1 + .plan-scope {
+  margin-top: 14px;
+}
+
+.plan-k,
+.plan-meta {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.plan-k {
+  font-weight: 600;
+}
+
+.plan-scope-line {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.plan-scope-line b {
+  font-size: 1.1875rem;
+  line-height: 1.4;
+}
+
+.plan-scope-line h1 {
+  font-size: 1.4rem;
+}
+
+.plan-scope-line .btn {
+  flex: none;
+  border-color: var(--primary-line);
+  color: var(--primary);
+}
+
+.plan-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 20px 32px;
+  margin-top: 18px;
+}
+
+.m-ring-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.m-ring-row .m-ring {
+  width: 152px;
+  height: 152px;
+}
+
+.m-ring-row .m-ring-c b {
+  font-size: 2.35rem;
+}
+
+.m-ring-row .m-legend {
+  gap: 10px;
+}
+
+.m-ring-row .m-legend li {
+  font-size: 0.9375rem;
+}
+
+.plan-cta {
+  display: grid;
+  gap: 10px;
+}
+
+/* 悬停时一道光带扫过，箭头右移 */
+.m-go {
+  position: relative;
+  overflow: hidden;
+  padding-right: 22px;
+}
+
+.m-go::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.2) 50%, transparent 65%);
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+
+.m-go:hover::before {
+  transform: translateX(100%);
+  transition: transform 0.75s var(--ease);
+}
+
+.m-go > .icon {
+  transition: transform 0.2s var(--ease);
+}
+
+.m-go:hover > .icon {
+  transform: translateX(4px);
+}
+
+.m-go:active {
+  transform: scale(0.985);
+}
+
+.study-entry {
+  width: 100%;
+  min-height: 62px;
+  gap: 24px;
+  padding: 10px 20px 10px 25px;
+  border-radius: 22px;
+}
+
+.study-entry b {
+  font-size: 1.0625rem;
+}
+
+.strip-wrap {
+  margin-top: 22px;
+}
+
+.strip {
+  height: 30px;
+}
+
+/* 刻度文字不折行，空间不够时按内容占位，整段换到下一行 */
+.strip-scale {
+  flex-wrap: wrap;
+  gap: 2px 3px;
+}
+
+.strip-scale span {
+  min-width: max-content;
+  padding-right: 14px;
+  white-space: nowrap;
+}
+
+.practice-prefs {
+  gap: 10px;
+  margin-top: 20px;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 18px;
+}
+
+.pref-row {
+  flex-wrap: nowrap;
+  gap: 16px;
+}
+
+.practice-prefs .chip,
+.practice-prefs .seg button,
+.pref-count-input {
+  min-height: 34px;
+}
+
+.practice-prefs .seg {
+  background: var(--surface);
+}
+
+.practice-prefs .seg button[aria-pressed="true"] {
+  background: var(--primary-soft);
+  color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.pref-order {
+  margin-left: 0;
+}
+
+.plan-more {
+  margin-top: 16px;
+}
+
+/* 卡片稍窄时圆环小一号，「正确率低于 70%」仍是一行 */
+@container (max-width: 700px) {
+  .plan-main {
+    column-gap: 24px;
+  }
+
+  .m-ring-row {
+    gap: 16px;
+  }
+
+  .m-ring-row .m-ring {
+    width: 128px;
+    height: 128px;
+  }
+
+  .m-ring-row .m-legend li {
+    font-size: 0.875rem;
+  }
+}
+
+/* 卡片变窄（AI 面板让位、小平板）时圆环和按钮上下排 */
+@container (max-width: 560px) {
+  .plan-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pref-row {
+    align-items: flex-start;
+  }
+
+  .pref-label {
+    line-height: 34px;
+  }
+}
+
+.kpi {
+  padding: 14px 12px;
+  border: 0;
+  background: var(--surface-2);
+}
+
+.otable-home td:first-child {
+  min-width: 12em;
+}
+
+.otable-home td:last-child {
+  white-space: nowrap;
+}
+
+.otable-home .col-prog {
+  width: 28%;
+}
+
+@container (max-width: 780px) {
+  .otable-home td:first-child {
+    min-width: 9em;
+  }
+
+  .otable-home .tag {
+    white-space: normal;
+  }
+
+  .otable-home .prog {
+    grid-template-columns: minmax(40px, 1fr) auto;
+  }
+
+  .otable-home .prog .bar {
+    min-width: 40px;
+  }
+}
+
+/* 左侧导航占掉一截后放不下两栏：概况、快速练习排到下面 */
+@media (max-width: 1319px) {
+  :root[data-nav="side"] .home {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root[data-nav="side"] .home-side {
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  }
+}
+
+/* AI 面板让位后内容变窄：学习台改成单栏，概况、快速练习排在下面 */
+@media (max-width: 1599px) {
+  :root[data-ai-push] .home {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root[data-ai-push] .home-side {
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  }
+
+  :root[data-ai-push] :is(.practice-layout, .paper-layout) {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+}
+
+/* ---------- 模拟考试 ---------- */
+
+.plan-lead {
+  max-width: none;
+}
+
+/* ---------- 题库 ---------- */
+
+.bank-list {
+  padding-top: 1.25rem;
+}
+
+.bank-scope .btn {
+  color: var(--primary);
+}
+
+/* 提示文字「搜文件名或编号，如：两票、30-4」要放得下 */
+#bank-search {
+  min-width: 312px;
+}
+
+.ck {
+  display: flex;
+  margin: 0;
+}
+
+.bank-list .otable td:first-child,
+.bank-list .otable th:first-child {
+  width: 44px;
+}
+
+.bank-list .c-act .btn + .btn {
+  margin-left: 8px;
+}
+
+.bank-list .c-act .btn {
+  min-width: 64px;
+}
+
+/* 窄时放不下进度条，留「练习中 38/257」文字，操作按钮不被挤出去 */
+@container (max-width: 800px) {
+  .bank-list .prog {
+    display: block;
+  }
+
+  .bank-list .prog .bar {
+    display: none;
+  }
+
+  .bank-list .otable :is(.col-prog, .c-prog) {
+    width: auto;
+  }
+
+  .bank-list .c-act .btn {
+    min-width: 0;
+    padding: 0 12px;
+  }
+
+  .bank-list .otable td.c-name {
+    min-width: 8em;
+  }
+
+  .bank-list .otable td.hide-s {
+    min-width: 7.9em;
+  }
+
+  .bank-list .otable .tag {
+    white-space: normal;
+  }
+}
+
+/* ---------- 题目（练习、看题、考试、成绩共用） ---------- */
+
+.question-card {
+  padding: 1.5rem;
+  border-radius: 22px;
+}
+
+.q-header {
+  margin-bottom: 0.9rem;
+  font-size: 0.9375rem;
+}
+
+.q-stem {
+  margin-bottom: 1.15rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.75;
+}
+
+.q-options {
+  gap: 10px;
+}
+
+.q-option {
+  gap: 14px;
+  min-height: 56px;
+  padding: 12px 18px 12px 14px;
+  border-radius: 16px;
+  font-size: 1.0625rem;
+}
+
+.q-option-key {
+  margin-top: 0;
+}
+
+.q-option:has(input:not(:disabled)):hover {
+  background: var(--surface-2);
+}
+
+.q-option:has(input:not(:disabled):checked):hover {
+  background: var(--primary-soft);
+}
+
+.question-feedback:not(:empty) {
+  gap: 0.4rem;
+  margin-top: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-soft);
+  border-radius: 16px;
+  background: var(--surface-2);
+  font-size: 1rem;
+}
+
+.q-note > .btn-ghost:first-child:last-child {
+  margin-left: -1rem;
+}
+
+.question-nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+  gap: 8px;
+}
+
+.nav-item {
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  border-radius: 12px;
+  font-size: 0.875rem;
+}
+
+.practice-layout,
+.paper-layout {
+  grid-template-columns: minmax(0, 1fr) 316px;
+}
+
+.practice-side {
+  padding: 1.25rem;
+}
+
+.progress-text {
+  margin-bottom: 0.8rem;
+  color: var(--text-soft);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* ---------- 练习、看题 ---------- */
+
+/* 题干放在蓝色头部，选项和反馈在白底里，和手机一致 */
+.practice-main .question-card {
+  padding: 0 1.5rem 1.5rem;
+  overflow: hidden;
+}
+
+.practice-main .question-card:is(.is-right, .is-wrong, .is-pending) {
+  border-color: var(--panel-edge);
+  box-shadow: var(--shadow);
+}
+
+.practice-main .q-header {
+  margin: 0 -1.5rem;
+  padding: 1.15rem 1.5rem 0.35rem;
+  background: var(--m-stem);
+  color: var(--m-stem-ink);
+}
+
+.practice-main .q-header .q-meta {
+  color: inherit;
+  opacity: 0.88;
+}
+
+.practice-main .q-no {
+  color: inherit;
+  font-size: 1rem;
+}
+
+.practice-main .q-stem {
+  margin: 0 -1.5rem 1.25rem;
+  padding: 0.25rem 1.5rem 1.4rem;
+  background: var(--m-stem);
+  color: var(--m-stem-ink);
+  font-size: 1.25rem;
+  line-height: 1.7;
+}
+
+.practice-main .question-card .question-feedback {
+  border-left: 4px solid var(--primary-line);
+}
+
+.practice-main .question-card.is-right .question-feedback { border-left-color: var(--ok); }
+.practice-main .question-card.is-wrong .question-feedback { border-left-color: var(--bad); }
+.practice-main .question-card.is-pending .question-feedback { border-left-color: var(--warn); }
+
+/* 操作条：紧跟题目，题目长时吸在底部，翻页按钮位置不跳 */
+.practice-main > .actions {
+  position: sticky;
+  bottom: 14px;
+  z-index: 10;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+}
+
+.practice-main > .actions .btn {
+  min-height: 46px;
+  min-width: 108px;
+  font-size: 1rem;
+}
+
+/* 答完：「提交本题」让位，「下一题」变成主按钮 */
+.practice-actions[data-answered] .btn-primary {
+  display: none;
+}
+
+.practice-actions[data-answered] .btn:last-child {
+  margin-left: auto;
+  min-width: 148px;
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.practice-actions[data-answered] .btn:last-child:hover {
+  background: var(--primary-hover);
+  color: var(--primary-ink);
+}
+
+.study-actions .btn-primary {
+  min-width: 148px;
+}
+
+/* 题号多时题号区自己滚动，进度和快捷键提示一直看得到 */
+@media (min-width: 1081px) {
+  /* 高度按卡片在页面里的起点算，不用滚动就能看到整张 */
+  .practice-layout > .practice-side {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - var(--sticky-top) - 92px);
+    overflow: hidden;
+  }
+
+  .practice-layout > .study-side {
+    max-height: calc(100vh - var(--sticky-top) - 146px);
+  }
+
+  .practice-layout > .practice-side > * {
+    flex: none;
+  }
+
+  .practice-layout > .practice-side > .question-nav {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: none;
+    margin: 0 -6px;
+    padding: 2px 6px;
+    overflow-y: auto;
+  }
+}
+
+.practice-side .kbd-hint {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.study-bar {
+  margin-bottom: 16px;
+}
+
+.study-bar > b {
+  font-size: 1.0625rem;
+}
+
+.study-jump {
+  gap: 8px;
+  margin: 0 0 14px;
+  white-space: nowrap;
+}
+
+.study-jump .input {
+  width: 3.9em;
+  min-height: 36px;
+  padding: 0 6px;
+  text-align: center;
+}
+
+.study-jump .btn {
+  padding: 0 12px;
+}
+
+.study-jump .btn-ghost {
+  margin-left: auto;
+  color: var(--primary);
+}
+
+@media (max-width: 1080px) {
+  :root .practice-layout,
+  :root .paper-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .practice-layout > .practice-side {
+    margin-bottom: 0;
+  }
+
+  .practice-layout > .practice-side .question-nav {
+    max-height: 98px;
+    margin: 0 -4px;
+    padding: 2px 4px;
+    overflow-y: auto;
+  }
+
+  .study-jump {
+    justify-content: flex-start;
+  }
+
+  .study-jump .btn-ghost {
+    margin-left: 0;
+  }
+}
+
+/* 练习完成页：大圆环在左，汇总和按钮在右 */
+.practice-done {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 32px;
+  padding: 2rem;
+}
+
+.practice-done .m-ring {
+  width: 180px;
+  height: 180px;
+}
+
+.practice-done .m-ring-c b {
+  font-size: 2.6rem;
+}
+
+.practice-done .m-ring-c span {
+  max-width: 7em;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.practice-done h1 {
+  margin: 0 0 6px;
+  font-size: 1.625rem;
+  font-weight: 800;
+}
+
+.practice-done p {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 1rem;
+}
+
+.practice-done .actions {
+  margin-top: 20px;
+}
+
+.practice-done .actions + .actions {
+  margin: 8px 0 0 -1.15rem;
+}
+
+.practice-done .actions:first-of-type .btn {
+  min-height: 46px;
+}
+
+/* ---------- 考试作答、成绩 ---------- */
+
+.exam-bar {
+  gap: 1.5rem;
+  padding: 10px 10px 10px 24px;
+}
+
+.exam-bar > strong {
+  font-size: 1.0625rem;
+}
+
+.exam-bar .timer {
+  font-size: 1.375rem;
+  font-weight: 800;
+}
+
+.exam-bar .hint {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.exam-bar .btn {
+  min-width: 108px;
+}
+
+/* 成绩卡：分数在圆环中间，结论和及格线在右边 */
+.result-summary:has(.score-ring) {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  grid-template-rows: 1fr auto auto 1fr;
+  align-items: center;
+  gap: 6px 28px;
+}
+
+.result-summary:has(.score-ring) .score-line {
+  display: contents;
+}
+
+.result-summary:has(.score-ring) > .card-title {
+  grid-area: 1 / 2;
+  align-self: end;
+  margin: 0;
+}
+
+.result-summary .score-ring {
+  grid-area: 1 / 1 / 5 / 2;
+  width: 148px;
+  height: 148px;
+}
+
+.result-summary .score-ring circle {
+  stroke-width: 9;
+}
+
+.result-summary:has(.score-ring) .score {
+  grid-area: 1 / 1 / 3 / 2;
+  align-self: end;
+  justify-self: center;
+  font-size: 2.1rem;
+  line-height: 1;
+}
+
+.result-summary:has(.score-ring) .score-line > .hint {
+  grid-area: 3 / 1 / 5 / 2;
+  align-self: start;
+  justify-self: center;
+}
+
+.result-summary:has(.score-ring) .score-line > .badge {
+  grid-area: 2 / 2;
+  justify-self: start;
+  padding: 4px 14px;
+  font-size: 0.9375rem;
+}
+
+.result-summary:has(.score-ring) > p.hint {
+  grid-area: 3 / 2;
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.result-summary:has(.score-ring) > .alert {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+}
+
+/* 逐题结果：题目卡直接排在页面上，不再卡片套卡片 */
+.result-layout > .card:first-child {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.result-layout > .card:first-child > .card-title {
+  margin: 4px 0 12px;
+}
+
+.result-side .row-between {
+  flex-wrap: nowrap;
+}
+
+.result-filters {
+  flex-wrap: nowrap;
+}
+
+.result-filters .btn {
+  padding: 0 10px;
+}
+
+/* 简答题自评：按钮和输入框底边对齐 */
+.self-review-form > .btn:not(.btn-block) {
+  align-self: flex-end;
+}
+
+/* ---------- AI 面板 ---------- */
+
+/* 简答题答案很长时，「题库答案」不被挤成竖排 */
+.ai-q-answer {
+  display: block;
+}
+
+.ai-q-answer .tag {
+  margin-right: 6px;
+}
+
+/* ---------- 搜题、收藏、笔记 ---------- */
+
+.search-form {
+  max-width: 560px;
+}
+
+.search-form .input {
+  min-height: 46px;
+  font-size: 1rem;
+}
+
+.search-hit {
+  margin-bottom: 14px;
+  padding: 1.25rem 1.5rem;
+}
+
+.search-meta {
+  gap: 8px;
+}
+
+.search-stem {
+  margin: 0.8rem 0 0.7rem;
+  font-size: 1.0625rem;
+  line-height: 1.7;
+}
+
+.search-opts {
+  gap: 6px;
+  margin-bottom: 0.8rem;
+}
+
+.search-opts li {
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.search-src {
+  padding-top: 0.8rem;
+  font-size: 0.9375rem;
+}
+
+.saved-bar {
+  margin-bottom: 16px;
+}
+
+.saved-bar .actions-inline {
+  gap: 8px;
+}
+
+.saved-actions {
+  margin-top: 1rem;
+}
+
+/* ---------- 错题本 ---------- */
+
+.wrong-list .actions-inline {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 「收藏」和「已收藏」同宽，「移除」不左右跳 */
+.wrong-list .q-fav {
+  justify-content: center;
+  min-width: 5.4rem;
+  min-height: 36px;
+  padding: 0 0.6rem;
+}
+
+.wrong-list .actions-inline .btn-ghost {
+  padding: 0 0.7rem;
+}
+
+/* 平板：题型、次数、时间、连对收进题干下面一行（和手机同一行），题干和操作按钮都放得下 */
+@media (max-width: 1080px) {
+  .wrong-list :is(th, td):nth-child(n + 2):nth-child(-n + 5) {
+    display: none;
+  }
+
+  .wrong-list .wrong-meta {
+    display: block;
+    font-size: 0.8125rem;
+  }
+}
+
+/* ---------- 管理后台：只统一间距、字号 ---------- */
+
+.tabs {
+  border-radius: 22px;
+  margin-bottom: 18px;
+}
+
+.tabs a {
+  padding: 8px 18px;
+  font-size: 0.9375rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drop.open > .drop-panel {
+    animation: none;
+  }
+
+  .m-go:active,
+  .m-go:hover > .icon,
+  .m-go:hover::before {
+    transform: none;
+  }
+
+  .m-go::before {
+    display: none;
+  }
+}
