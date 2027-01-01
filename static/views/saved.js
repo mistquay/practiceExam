@@ -16,6 +16,7 @@ import { normAnswer } from "./practice.js";
 export async function render(view, { navigate }) {
   const noted = location.hash.startsWith("#/notes");
   const source = noted ? "noted" : "favorite";
+  const context = () => ({ kind: noted ? "note" : "favorite" });
   const tab = (label, path, on) => {
     const num = h("span", { class: "num" });
     return { num, btn: h("button", { type: "button", "aria-pressed": String(on), onclick: () => { if (!on) navigate(path); } }, label, " ", num) };
@@ -67,7 +68,7 @@ export async function render(view, { navigate }) {
     const toggle = h("button", { type: "button", class: "btn btn-outline btn-sm", "aria-expanded": "false", "aria-controls": detail.id,
       onclick: () => {
         const open = detail.hidden;
-        if (open && !detail.firstChild) mount(detail, detailNodes(item), noted ? null : noteBox(item.stable_id, syncCounts));
+        if (open && !detail.firstChild) mount(detail, detailNodes(item, context), noted ? null : noteBox(item.stable_id, syncCounts));
         detail.hidden = !open;
         toggle.setAttribute("aria-expanded", String(open));
         toggle.textContent = open ? "收起" : "看答案和解析";
@@ -84,7 +85,7 @@ export async function render(view, { navigate }) {
       h("p", { class: "search-stem" }, item.stem),
       noted ? noteBox(item.stable_id, (at) => (at ? showTime(at) : drop(el))) : null,
       detail,
-      h("div", { class: "saved-actions" }, toggle, askAiButton(item.stable_id, () => ({ kind: noted ? "note" : "favorite" })),
+      h("div", { class: "saved-actions" }, toggle, askAiButton(item.stable_id, context),
         noted ? null : h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: () => remove(item, el) }, "移出")));
     return el;
   }
@@ -100,7 +101,7 @@ export async function render(view, { navigate }) {
   }
 }
 
-function detailNodes(item) {
+function detailNodes(item, context) {
   const choice = kindOf(item) !== "text";
   const key = choice ? normAnswer(item.answer) : "";
   const options = normalizeOptions(item.options);
@@ -110,6 +111,6 @@ function detailNodes(item) {
       h("li", { class: right.includes(o) ? "right" : null }, h("b", null, o.key), h("span", null, o.text)))) : null,
     h("div", { class: "key-line" }, h("strong", null, choice ? "正确答案：" : "参考答案："),
       (kindOf(item) === "judge" ? right.map((o) => o.text).join("、") : key) || item.answer || "（题库未提供）"),
-    explainNodes(item),
+    explainNodes(item, context),
   ];
 }

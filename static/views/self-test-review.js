@@ -21,12 +21,12 @@ export function revealKey(card, key) {
   return h("div", { class: "key-line" }, h("strong", null, "正确答案："), picked.join("、") || key);
 }
 
-// 渲染简答自评区，并返回客观题正确答案 Map(stable_id → 字母串)，供成绩页标注错题
+// 渲染简答自评区，并返回客观题 Map(stable_id → { answer, why })，供成绩页标注错题、显示原因说明
 export async function renderSelfReview(box, attemptId, onRated) {
   mount(box, loading("正在读取交卷后的参考答案…"));
   try {
     const data = await get(`/api/self-tests/${encodeURIComponent(attemptId)}/review`);
-    const keys = new Map(data.objective.map((q) => [q.stable_id, q.answer]));
+    const keys = new Map(data.objective.map((q) => [q.stable_id, q]));
     if (!data.items.length) { mount(box); box.hidden = true; return keys; }
     mount(box, h("h2", { class: "card-title" }, "简答题评分"),
       h("p", { class: "hint" }, "对照答案评分，确认后不能修改。"),

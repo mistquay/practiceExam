@@ -8,7 +8,7 @@ import { loadProfile, profileLabel, syncProfile } from "../state/profile.js";
 import { loadPrefs } from "../state/home-prefs.js";
 import { loadStudy, saveStudy } from "../state/study-progress.js";
 import { myScope, savedPracticePath, practicePath, scopeParams } from "../components/scope.js";
-import { h, mount, loading, errorBox } from "../components/dom.js";
+import { h, mount, loading, errorBox, nw } from "../components/dom.js";
 import { renderQuestionCard, kindOf } from "../components/question-card.js";
 import { explainNodes } from "../components/question-explain.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
@@ -133,7 +133,7 @@ export async function render(view, { query, navigate }) {
     navEl.children[i].classList.add("current");
     navEl.children[i].setAttribute("aria-current", "step");
     centerNav();
-    progressEl.textContent = `第 ${i + 1} / ${total} 题`;
+    mount(progressEl, nw(`第 ${i + 1} / ${total} 题`));
     prevBtn.disabled = i === 0;
     nextBtn.disabled = i === total - 1;
     nextBtn.textContent = i === total - 1 ? "已是最后一题" : "下一题";
@@ -160,13 +160,14 @@ export async function render(view, { query, navigate }) {
   function card(question, i) {
     const el = renderQuestionCard(question, i, { disabled: true, meta: question.specialty_name || question.outline_l2 });
     const text = kindOf(question) === "text";
+    const context = () => ({ kind: "study" });
     const key = text ? "" : normAnswer(question.answer);
     if (text) el.querySelector("textarea").remove(); // 不作答，不留空输入框
     mount(el.querySelector(".question-feedback"),
       withAsk(key ? revealKey(el, key) : h("div", { class: "key-line" }, h("strong", null, text ? "参考答案：" : "正确答案：")),
-        askAiButton(question.stable_id, () => ({ kind: "study" }))),
+        askAiButton(question.stable_id, context)),
       key ? null : h("div", null, question.answer || "（题库未提供）"), // 简答题答案长，另起一行，不和「问 AI」挤
-      explainNodes(question),
+      explainNodes(question, context),
       noteBox(question.stable_id));
     return el;
   }

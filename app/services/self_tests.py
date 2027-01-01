@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from app.models import QTYPES, QTYPE_SHORT
 from app.rules.paper import PaperDraft, read_snapshot, store_paper
 from app.rules.scoring import norm_answer
-from app.services import audit, exam
+from app.services import audit, exam, explanations
 from app.services.db import write_tx
 from app.services.errors import bad_request, conflict, not_found
 from app.services.practice import active_bank_id
@@ -152,9 +152,15 @@ def review(conn, user, attempt_id):
         'SELECT * FROM attempt_answers WHERE attempt_id=?', (attempt_id,))}
     items = []
     objective = []
-    for q in read_snapshot(conn, row['paper_id']):
+    snapshots = read_snapshot(conn, row['paper_id'])
+    # 原因说明按考试当时的题目版本取
+    why = explanations.for_user(conn, user, conn.execute(
+        'SELECT * FROM question_versions WHERE id IN (SELECT value FROM json_each(?))',
+        (json.dumps([q['question_version_id'] for q in snapshots]),)))
+    for q in snapshots:
         if q['qtype'] != QTYPE_SHORT:
-            objective.append({'stable_id': q['stable_id'], 'answer': norm_answer(q.get('answer'))})
+            objective.append({'stable_id': q['stable_id'], 'answer': norm_answer(q.get('answer')),
+                              'why': why.get(q['stable_id'])})
             continue
         a = answers.get(q['stable_id'])
         items.append({'stable_id': q['stable_id'], 'seq': q['seq'], 'stem': q['stem'],

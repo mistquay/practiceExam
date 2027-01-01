@@ -3,6 +3,7 @@
   python -m etl import --source 2026-11-12 --version 2026-11 [--dry-run] [--load] [--verify-rar]
   python -m etl import --version legacy [--source archive/questions.db] [--load]
   python -m etl outsourcing --bank 2026-11 --xlsx <路径> [--load | --rollback]
+  python -m etl explanations (--file <数据文件> [--db <路径>] | --pack <all.jsonl> --out <输出.jsonl.gz>)
   python -m etl gen-fixtures --source 2026-11-12 --version 2026-11
 """
 from __future__ import annotations
@@ -163,6 +164,13 @@ def main(argv: list[str] | None = None) -> int:
     action.add_argument("--load", action="store_true", help="追加到启用版本")
     action.add_argument("--rollback", action="store_true", help="撤回本版本的外包题库")
 
+    explain = sub.add_parser("explanations", help="导入题目原因说明（可重复执行），或把生成结果打包成数据文件")
+    what = explain.add_mutually_exclusive_group(required=True)
+    what.add_argument("--file", type=Path, help="要导入的 .jsonl 或 .jsonl.gz")
+    what.add_argument("--pack", type=Path, metavar="JSONL", help="只打包，不动数据库；用 --out 指定输出文件")
+    explain.add_argument("--out", type=Path, help="打包输出的 .jsonl.gz，不要放进项目目录（仓库公开）")
+    explain.add_argument("--db", help="数据库路径，默认 EXAM_DB_PATH 或 data/exam.db")
+
     gen = sub.add_parser("gen-fixtures", help="按规则重算并写出 fixtures/paper_templates.yaml 与 golden")
     gen.add_argument("--source", required=True)
     gen.add_argument("--version", required=True)
@@ -178,6 +186,15 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             outsourcing.error(str(exc))
         print(json.dumps(stats, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "explanations":
+        from etl import explanations
+
+        if args.pack and not args.out:
+            explain.error("--pack 需要 --out")
+        stats = (explanations.pack(args.pack, args.out) if args.pack
+                 else explanations.load(resolve_db_path(args.db), args.file))
+        print(json.dumps(stats, ensure_ascii=False))
         return 0
     if args.command == "gen-fixtures":
         run_gen_fixtures(_resolve(args.source), args.version)

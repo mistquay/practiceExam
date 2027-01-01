@@ -38,6 +38,7 @@ class Upstream:
         self.requests: list[dict] = []
         self.reject_effort = False
         self.tool_first = False
+        self.tool_name = "my_progress"
         self.status = 200
         self.strict_reasoning = False  # 学 DeepSeek：带工具时任何一条 assistant 消息缺 reasoning_content 就 400
         self.rejected = 0
@@ -59,7 +60,7 @@ class Upstream:
             return httpx.Response(400, json={"error": {"message": "Missing reasoning_content in assistant message"}})
         if body.get("tools") and (self.tool_first or "ping" in json.dumps(body["messages"], ensure_ascii=False)) \
                 and not any(m.get("role") == "tool" for m in body["messages"]):
-            name = "ping" if body["tools"][0]["function"]["name"] == "ping" else "my_progress"
+            name = "ping" if body["tools"][0]["function"]["name"] == "ping" else self.tool_name
             content = sse({"choices": [{"delta": {"reasoning_content": "先查数据"}}]},
                           {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": name, "arguments": ""},
                                                                   "extra_content": {"google": {"thought_signature": "sig1"}}}]}}]},
@@ -580,3 +581,24 @@ def test_tool_summary_event_and_stored(env, clients):
     assert conv["messages"][-1]["meta"] == {"tools": ["查了你的学习概况"]}
     from app.services.ai_context import tool_summary
     assert tool_summary("search_questions", '{"keyword": "接地线"}', '[{"编号": 1}, {"编号": 2}]') == "查了题库：接地线，找到 2 题"
+
+
+def test_weak_points_button_and_tool(env, clients, monkeypatch):
+    """点「分析我的薄弱点」：统计直接进资料，不支持工具的来源也能用；模型自己调工具时同样给去练入口。入口随回答存下。"""
+    from app.services import ai_context
+    admin, u1, _ = clients
+    open_site(admin)
+    go = [{"type": "wrong", "label": "错题本 3 题"}]
+    monkeypatch.setattr(ai_context, "weak_points", lambda conn, uid, bank: ({"建议先补（按顺序）": ["错题本 3 题"]}, go))
+    evs = events(u1.post("/api/ai/chat", json={"message": "分析我的薄弱点", "context": {"kind": "weak"}}).text)
+    assert evs[-1][1]["go"] == go and "错题本 3 题" in env["up"].requests[-1]["messages"][0]["content"]
+    conv = u1.get(f"/api/ai/conversations/{evs[0][1]['conversation_id']}").json()
+    assert conv["messages"][-1]["meta"] == {"go": go}
+    # 普通提问不带
+    evs = events(u1.post("/api/ai/chat", json={"message": "接地线怎么装"}).text)
+    assert evs[-1][1]["go"] == [] and "薄弱点统计" not in env["up"].requests[-1]["messages"][0]["content"]
+    # 模型自己调工具
+    env["up"].tool_first = True
+    env["up"].tool_name = "my_weak_points"
+    evs = events(u1.post("/api/ai/chat", json={"message": "我哪里弱"}).text)
+    assert ("tool_done", {"summary": "查了你的薄弱点"}) in evs and evs[-1][1]["go"] == go

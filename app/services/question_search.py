@@ -7,6 +7,8 @@ from collections import defaultdict
 from pathlib import PurePosixPath
 from typing import Any
 
+from app.services import explanations
+
 # 选择、判断题的 answer 是字母，答案文本已在选项里，只有简答题按答案列匹配
 _MATCH = (
     "(instr(lower(qv.stem), lower(?)) > 0"
@@ -15,7 +17,7 @@ _MATCH = (
 )
 
 
-def search(conn: sqlite3.Connection, q: str, *, limit: int, offset: int) -> dict[str, Any]:
+def search(conn: sqlite3.Connection, user: dict | sqlite3.Row, q: str, *, limit: int, offset: int) -> dict[str, Any]:
     """关键词按空白拆分，各词都要命中（题干里「（  ）」空格数不一，整句粘贴也能搜到）。"""
     words = q.split()
     if not words:
@@ -31,6 +33,7 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int, offset: int) -> dict
         f"SELECT qv.*, b.name AS bank_name {base} ORDER BY qv.bank_version_id, qv.source_file_id, qv.source_row, qv.id "
         "LIMIT ? OFFSET ?", (*params, limit, offset)).fetchall()
     sources = _sources(conn, rows)
+    why = explanations.for_user(conn, user, rows)
     items = [{
         "stable_id": r["stable_id"],
         "bank_name": r["bank_name"],
@@ -38,6 +41,7 @@ def search(conn: sqlite3.Connection, q: str, *, limit: int, offset: int) -> dict
         "stem": r["stem"],
         "options": json.loads(r["options"]),
         "answer": r["answer"],
+        "why": why.get(r["stable_id"]),
         "outline_l1": r["outline_l1"],
         "outline_l2": r["outline_l2"],
         "is_protected": bool(r["is_protected"]),

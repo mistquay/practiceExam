@@ -133,7 +133,11 @@ def _prepare(user, body: dict[str, Any]) -> dict[str, Any]:
                          (conv["id"], text, json.dumps(page, ensure_ascii=False) if page else None, at))
             conn.execute("UPDATE ai_conversations SET updated_at = ? WHERE id = ?", (at, conv["id"]))
         tools_on = (src["capabilities"].get("tools") is not False)
-        system, data = ai_context.build_system(conn, user["id"], row, page, tools_on)
+        # 点「分析我的薄弱点」：统计直接放进资料，不靠模型调工具（有的来源不支持工具）
+        weak, go = None, []
+        if ctx.get("kind") == "weak" and row is None and (bank := ai_context.active_bank(conn)):
+            weak, go = ai_context.weak_points(conn, user["id"], bank)
+        system, data = ai_context.build_system(conn, user["id"], row, page, tools_on, weak)
     # 停止、失败的轮次会让历史出现开头是回答或同角色相连，Claude 原生协议不收：去掉开头的回答，相连的合并
     messages: list[dict] = []
     for role, content in [(r["role"], r["content"][:2000]) for r in history] + [("user", text)]:
@@ -149,7 +153,7 @@ def _prepare(user, body: dict[str, Any]) -> dict[str, Any]:
         past = "\n\n".join(f"{'我' if m['role'] == 'user' else 'AI'}：{m['content']}" for m in messages[:-1])
         messages = [{"role": "user", "content": f"（此前的对话，供参考）\n{past}\n\n（现在的问题）\n{messages[-1]['content']}"}]
     return {"user_id": user["id"], "conversation_id": conv["id"], "src": src, "key": key, "kind": picked["active"],
-            "label": picked["label"], "system": system, "data": data, "messages": messages, "tools_on": tools_on,
+            "label": picked["label"], "system": system, "data": data, "messages": messages, "tools_on": tools_on, "go": go,
             "has_basis": bool(row is not None and (row["basis"] or row["analysis"])), "is_admin_site": picked["active"] == "site"}
 
 
@@ -159,6 +163,7 @@ def _finish(p: dict[str, Any], text: str, status: str, state: dict[str, Any], gr
     at = now_iso()
     content = text or (error if status == "error" else "")
     usage = state.get("usage", (0, 0))
+    meta = {k: p[k] for k in ("tools", "go") if p.get(k)}  # 查了什么、去练入口，历史对话里照样显示
     with read_conn() as conn:
         ai_config.settle(conn, p["user_id"], p["kind"], refund=not text, failed=status == "error",
                          input_tokens=usage[0], output_tokens=usage[1])
@@ -169,7 +174,7 @@ def _finish(p: dict[str, Any], text: str, status: str, state: dict[str, Any], gr
                     "INSERT INTO ai_messages (conversation_id, role, content, status, grounding, meta, source, model, thinking_used, "
                     "input_tokens, output_tokens, created_at) VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (p["conversation_id"], content, status, json.dumps(grounding, ensure_ascii=False) if grounding else None,
-                     json.dumps({"tools": p["tools"]}, ensure_ascii=False) if p.get("tools") else None,
+                     json.dumps(meta, ensure_ascii=False) if meta else None,
                      p["kind"], p["src"]["model"], state.get("used"), usage[0], usage[1], at)).lastrowid
                 conn.execute("UPDATE ai_conversations SET updated_at = ? WHERE id = ?", (at, p["conversation_id"]))
         first = p.get("first")  # 只按第一轮记退档：工具往返后的轮次被拒不代表这个模型不支持
@@ -190,6 +195,11 @@ def _finish(p: dict[str, Any], text: str, status: str, state: dict[str, Any], gr
 def _tool_call(user_id: int, name: str, arguments: str) -> str:
     with read_conn() as conn:
         return ai_context.run_tool(conn, user_id, name, arguments)
+
+
+def _weak_go(user_id: int) -> list[dict[str, Any]]:
+    with read_conn() as conn:
+        return ai_context.weak_points(conn, user_id, ai_context.active_bank(conn))[1]
 
 
 def _rate_check(user_id: int) -> None:
@@ -265,6 +275,8 @@ async def _events(p: dict[str, Any]) -> AsyncIterator[bytes]:
                         await queue.put(("tool", call["name"]))
                         result = await run_in_threadpool(_tool_call, p["user_id"], call["name"], call["arguments"])
                         results.append(result)
+                        if call["name"] == "my_weak_points":
+                            p["go"] = await run_in_threadpool(_weak_go, p["user_id"])
                         summary = ai_context.tool_summary(call["name"], call["arguments"], result)
                         p.setdefault("tools", []).append(summary)
                         await queue.put(("tool_done", summary))
@@ -319,7 +331,7 @@ async def _events(p: dict[str, Any]) -> AsyncIterator[bytes]:
         with anyio.CancelScope(shield=True):
             done = await run_in_threadpool(_finish, p, text.strip(), status, state, grounding, error)
         p["saved"] = True  # 先记已存：下面这条发不出去（客户端已断开）时不要再存一遍
-        yield _sse("done", {"status": status, "grounding": grounding, "used": state.get("used"), **done})
+        yield _sse("done", {"status": status, "grounding": grounding, "used": state.get("used"), "go": p["go"], **done})
     finally:
         _busy.discard(p["user_id"])
         if not task.done():

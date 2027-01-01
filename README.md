@@ -83,6 +83,13 @@ D:\services\mamba_envs\ame\python.exe -m pip install --only-binary=:all: -r requ
 
 可选参数：`--verify-rar`（解压 RAR 到临时目录比对 MD5，仅校验、不作数据源）、`--db <路径>`、`--report-dir <目录>`。ETL 需要 `requirements-etl.txt` 里的 openpyxl / xlrd，生产镜像不带。
 
+题目原因说明（解析里的「为什么不能选」「记忆点」）单独导入，不改题库原有内容。仓库是公开的，说明数据**不进仓库、不进镜像**：本机打包到项目目录以外，单独传到服务器的 `data/` 再导入。导入是整表替换，可重复执行，题目版本对不上的不显示：
+
+```bash
+/d/services/mamba_envs/ame/python.exe -m etl explanations --pack <all.jsonl> --out <项目外的路径>/question_explanations.jsonl.gz
+docker exec practice-exam python -m etl explanations --file /app/data/question_explanations.jsonl.gz
+```
+
 ### 3.3 发版 / 迁移
 
 ```bash

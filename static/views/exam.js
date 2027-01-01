@@ -2,6 +2,7 @@
 // 约束：只使用考试 DTO（题干 / 选项 / 分值），不持有、不渲染任何判分依据；
 // 计时只认服务端 deadline_at + server_now，断线重连不重置剩余时间；判分完全在服务端。
 import { renderSelfReview, revealKey } from "./self-test-review.js";
+import { whyNode } from "../components/question-explain.js";
 import { getAttempt, submitExam, setMark } from "../api/exam.js";
 import { loadDraft, saveDraft, clearDraft } from "../state/exam-draft.js";
 import { invalidateCache } from "../state/cache.js";
@@ -360,7 +361,7 @@ function renderResult(view, data, questionsIn, localChoices) {
   const wrongCount = items.filter((it) => isLost(it.result)).length;
   const marked = new Set(data.marked || []);
   let filter = "all"; // all | wrong | marked
-  let keyOf = new Map(); // 模拟考试交卷后由自评接口补充，答错题标出正确选项
+  let keyOf = new Map(); // 模拟考试交卷后由自评接口补充，答错题标出正确选项，并给出原因说明
 
   const passedText = res.passed === true ? "通过" : res.passed === false ? "未通过" : "待定";
   const summary = h(
@@ -425,11 +426,14 @@ function renderResult(view, data, questionsIn, localChoices) {
     const selfShort = data.exam_mode === "self_service" && q.qtype === "简答题";
     const label = selfShort ? (it.result === "pending" ? "待评分" : it.result === "blank" ? "未作答" : "得分")
       : { right: "得分", wrong: "答错", pending: "待人工阅卷" }[it.result] || (it.result ? "未作答" : "未评分");
+    const key = keyOf.get(q.stable_id);
+    const context = () => ({ kind: "review", attempt_id: Number(data.id || data.attempt_id), choice: choices[q.stable_id] || "" });
     mount(
       card.querySelector(".question-feedback"),
       withAsk(h("div", null, h("strong", null, `${label}：`), `${it.earned ?? 0} / ${it.score ?? q.score ?? "—"} 分`),
-        askAiButton(q.stable_id, () => ({ kind: "review", attempt_id: Number(data.id || data.attempt_id), choice: choices[q.stable_id] || "" }))),
-      isLost(it.result) && keyOf.get(q.stable_id) ? revealKey(card, keyOf.get(q.stable_id)) : null,
+        askAiButton(q.stable_id, context)),
+      isLost(it.result) && key?.answer ? revealKey(card, key.answer) : null,
+      whyNode(q, key?.why, context),
       it.analysis ? trapDiffNode(it.analysis_diff) : null,
       it.analysis ? h("div", null, h("strong", null, "解析："), it.analysis) : null,
       noteBox(q.stable_id)

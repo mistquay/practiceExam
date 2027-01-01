@@ -2761,6 +2761,117 @@ kbd {
   margin: -0.35rem 0 0.75rem;
 }
 
+/* ---------- 原因说明（为什么不能选 / 错在哪 / 要点、记忆点） ---------- */
+
+.why {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.2rem 0;
+}
+
+.why p {
+  margin: 0;
+  color: inherit;
+  text-wrap: pretty;
+}
+
+.why-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6rem;
+}
+
+.why-src {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.why-list {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.why-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+
+.why-list p {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 合并说明的几个选项字母挨在一起；与第一行文字对齐 */
+.why-keys {
+  flex: none;
+  display: flex;
+  gap: 3px;
+  padding-top: 0.1em;
+}
+
+.why-keys b {
+  display: grid;
+  place-items: center;
+  min-width: 1.5em;
+  height: 1.5em;
+  border-radius: 7px;
+  background: var(--bad-soft);
+  color: var(--bad-ink);
+  font-family: var(--font-num);
+  font-size: 0.875em;
+  line-height: 1;
+}
+
+/* 手机上三项以上合并时字母单独一行，正文不被挤窄 */
+@media (max-width: 768px) {
+  .why-list li:has(b:nth-child(3)) {
+    flex-wrap: wrap;
+    row-gap: 0.2rem;
+  }
+
+  .why-list li:has(b:nth-child(3)) p {
+    flex-basis: 100%;
+  }
+}
+
+/* 「追问」跟在文字后面，点按范围向四周放大 */
+.why-ask {
+  position: relative;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--ai-soft-ink);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: var(--ai-line);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.why-ask::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+.why-ask:hover {
+  text-decoration-color: currentColor;
+}
+
+/* 搜题结果里紧跟正确答案，与出处隔开 */
+.search-hit > .why {
+  margin: 0 0 0.8rem;
+  line-height: 1.7;
+}
+
 /* ---------- 题目笔记 ---------- */
 
 .q-note {
@@ -4583,6 +4694,29 @@ mark.ai-unknown {
   border-radius: 3px;
   background: var(--warn-soft);
   color: var(--warn-ink);
+}
+
+/* 薄弱点分析下面的去练入口 */
+.ai-go {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.ai-go[hidden] {
+  display: none;
+}
+
+.ai-go .btn {
+  justify-content: flex-start;
+  height: auto;
+  min-height: 40px;
+  padding-block: 6px;
+  border-color: var(--ai-line);
+  background: var(--ai-soft);
+  color: var(--ai-soft-ink);
+  text-align: left;
+  white-space: normal;
 }
 
 .ai-foot {

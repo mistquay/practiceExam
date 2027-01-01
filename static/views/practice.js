@@ -6,12 +6,13 @@ import { removeWrong } from "../api/records.js";
 import { loadPracticeDraft, savePracticeDraft, clearPracticeDraft } from "../state/practice-draft.js";
 import { getUser } from "../state/session.js";
 import { loadProfile } from "../state/profile.js";
-import { h, mount, loading, errorBox, empty } from "../components/dom.js";
+import { h, mount, loading, errorBox, empty, nw } from "../components/dom.js";
 import { renderQuestionCard, readChoice, lockCard, markCard, kindOf } from "../components/question-card.js";
 import { renderNav, updateNavItem } from "../components/question-nav.js";
 import { toast, toastError } from "../components/toast.js";
 import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
+import { whyNode } from "../components/question-explain.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
 import { reloadFavorites } from "../components/favorite.js";
 import { askAiButton, withAsk } from "../components/ai-panel.js";
@@ -259,12 +260,14 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
         nodes.push(h("div", { class: "fb-title bad" }, `回答错误。你的选择：${choice || "未作答"}`));
       else nodes.push(h("div", { class: "fb-title" }, "本题不自动判分，请对照参考答案自评"));
     }
-    nodes.push(h("div", null, h("strong", null, "参考答案："), reference || (outcome ? "（题库未提供）" : "提交后显示")));
+    nodes.push(h("div", { class: "fb-key" }, h("strong", null, "参考答案："), reference || (outcome ? "（题库未提供）" : "提交后显示")));
+    const context = () => ({ kind: "practice", choice: outcome ? choice : "" });
+    nodes.push(whyNode(question, outcome?.why, context));
     if (analysis && diff) nodes.push(trapDiffNode(diff));
     if (analysis) nodes.push(h("div", null, h("strong", null, "解析："), analysis));
     if (basis) nodes.push(h("div", null, h("strong", null, "依据："), basis));
     // 「问 AI」放在反馈框第一行右侧（和回答正确 / 错误同一行；只看解析时和参考答案同一行）
-    nodes[0] = withAsk(nodes[0], askAiButton(question.stable_id, () => ({ kind: "practice", choice: outcome ? choice : "" })));
+    nodes[0] = withAsk(nodes[0], askAiButton(question.stable_id, context));
     nodes.push(noteBox(question.stable_id));
     return nodes;
   }
@@ -302,8 +305,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
     mount(cardBox, card);
     if (focusWasInCard) (shown ? feedback : card.querySelector("input, textarea"))?.focus({ preventScroll: true });
 
-    const s = stats();
-    progressEl.textContent = `第 ${index + 1} / ${questions.length} 题 · 已答 ${s.done} · 答对 ${s.right} / ${s.graded}`;
+    refreshHeader();
     renderNav(navEl, questions.length, { statusOf: navStatus, onPick: go });
     // 键盘提示按本题选项数显示（A–B / A–E…），简答题不显示
     const optionCount = card.querySelectorAll(".q-option").length;
@@ -370,7 +372,7 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
 
   function refreshHeader() {
     const s = stats();
-    progressEl.textContent = `第 ${index + 1} / ${questions.length} 题 · 已答 ${s.done} · 答对 ${s.right} / ${s.graded}`;
+    mount(progressEl, nw(`第 ${index + 1} / ${questions.length} 题 · 已答 ${s.done} · 答对 ${s.right} / ${s.graded}`)); // 只在「·」处折行
   }
 
   async function submit() {
@@ -418,6 +420,10 @@ function createSession(view, { bankId, questions, navigate, saved, againPath, fr
             refreshHeader();
             updateNavItem(navEl, at, navStatus(at));
             if (index === at) draw();
+          } else if (index === at) {
+            // 原因说明只在提交后由服务端给：补在参考答案后面，不重画题目卡（不影响焦点、笔记和自动下一题）
+            const node = whyNode(question, serverOutcome.why, () => ({ kind: "practice", choice }));
+            if (node) cardBox.querySelector(".fb-key").after(node);
           }
         })
         .catch((err) => {

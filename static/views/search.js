@@ -4,6 +4,7 @@ import { h, mount, errorBox } from "../components/dom.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
 import { favoriteButton, reloadFavorites } from "../components/favorite.js";
 import { askAiButton } from "../components/ai-panel.js";
+import { whyNode } from "../components/question-explain.js";
 
 const PAGE = 20;
 
@@ -80,6 +81,7 @@ function card(item, words) {
       h("li", { class: item.answer.includes(key) ? "right" : null }, h("b", null, key), h("span", null, mark(text, words))))) : null,
     h("p", { class: "search-answer" }, h("b", null, "正确答案："),
       choice ? item.answer : mark(item.answer, words)),
+    whyNode(item, item.why, () => ({ kind: "search" })),
     h("div", { class: "search-src" }, h("b", null, "出处"),
       h("ul", null, item.sources.map((s) => h("li", null,
         s.dir ? h("span", { class: "hint" }, `${s.dir} / `) : null,

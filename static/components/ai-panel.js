@@ -9,6 +9,9 @@ import { sourceForm } from "./ai-source.js";
 import { mascotAvatar } from "./mascot.js";
 import { getUser } from "../state/session.js";
 import { onBack } from "./back-close.js";
+import { loadProfile } from "../state/profile.js";
+import { loadPrefs } from "../state/home-prefs.js";
+import { myScope, practicePath } from "./scope.js";
 
 const PANEL_W = 384;
 const PUSH_MIN_CONTENT = 740; // 让位后内容区至少这么宽才让位，否则盖在上面
@@ -29,7 +32,7 @@ const usable = () => !!status && status.visible && !status.locked;
 
 function syncEntries() {
   const show = usable();
-  document.querySelectorAll(".ai-ask, .ai-top").forEach((el) => { el.hidden = !show; });
+  document.querySelectorAll(".ai-ask, .ai-top, .why-ask").forEach((el) => { el.hidden = !show; });
   if (!show && panel?.classList.contains("show")) closeAi();
 }
 
@@ -87,6 +90,12 @@ export function askAiButton(stableId, getContext) {
   return h("button", { type: "button", class: "btn btn-sm ai-ask", hidden: !usable(),
     onclick: (e) => openAi({ stableId, context: getContext ? getContext() : {}, opener: e.currentTarget }) },
   h("span", { class: "icon", "data-icon": "ai", "aria-hidden": "true" }), "问 AI");
+}
+
+/** 每条原因后面的「追问」：打开面板并直接问这一句；和「问 AI」同一套显隐 */
+export function whyAskButton(stableId, text, getContext) {
+  return h("button", { type: "button", class: "why-ask", title: text, "aria-label": `问 AI：${text}`, hidden: !usable(),
+    onclick: (e) => openAi({ stableId, context: getContext(), opener: e.currentTarget, text }) }, "追问");
 }
 
 /** 反馈框第一行：左边原有内容（回答正确 / 得分…），右边「问 AI」 */
@@ -188,12 +197,13 @@ function pressed(name) {
   els.gearBtn.setAttribute("aria-pressed", String(name === "source"));
 }
 
-export async function openAi({ stableId = null, context: ctx = {}, opener: from = null, conversationId = null } = {}) {
+export async function openAi({ stableId = null, context: ctx = {}, opener: from = null, conversationId = null, text = "" } = {}) {
   await refreshAi();
   if (!usable()) {
     if (status?.locked) toast("你有一场考试还没交卷，交卷或到时间后才能用 AI", "warning");
     return;
   }
+  if (text && controller) { toast("上一个问题还在回答，请稍等", "warning"); return; }
   if (!panel) build();
   opener = from;
   context = ctx || {};
@@ -211,6 +221,7 @@ export async function openAi({ stableId = null, context: ctx = {}, opener: from 
     return;
   }
   showChat();
+  if (text) ask(text);
 }
 
 let releaseBack = () => {};
@@ -243,24 +254,18 @@ const letters = (raw) => {
   return /^[A-H]+$/.test(text) ? text : "";
 };
 
+const WEAK_ASK = "分析我的薄弱点";
+
 function quickAsks() {
   const q = conv?.question;
-  if (!q) return ["我最近学得怎么样？", "我哪些题错得多？", "按我的错题出 3 道练习题"];
-  const asks = ["讲解这题"];
+  if (!q) return [WEAK_ASK, "按我的错题出 3 道练习题"];
   const choice = letters(context.choice);
   const answer = letters(q.answer);
-  // 选了答案里没有的项：问为什么不选它；没有误选、只是漏选：问为什么要选漏掉的那项
-  const extra = [...choice].find((c) => !answer.includes(c));
-  const missed = [...answer].find((c) => !choice.includes(c));
-  if (choice && answer && (extra || missed)) {
-    const judge = q.qtype === "判断题";
-    asks.push(extra ? (judge ? `为什么不是「${judgeText(q, extra)}」？` : `为什么不选 ${extra}？`) : `为什么要选 ${missed}？`,
-      "这题我错在哪？");
-  } else {
-    asks.push("每个选项为什么对、为什么错？");
-  }
-  asks.push("依据哪一条？", "出 3 道类似题");
-  return asks;
+  const wrong = choice && answer && [...choice].sort().join("") !== [...answer].sort().join("");
+  // 答错时带上本人实际选的项；没答错或没作答时问每个选项
+  const mine = q.qtype === "判断题" ? `「${judgeText(q, choice)}」` : ` ${[...choice].join("、")}`;
+  return ["讲解这题", wrong ? `我选了${mine}，我为什么会选错？` : "每个选项为什么对、为什么错？",
+    "帮我记住这题", "和哪道题容易混？", "依据哪一条？", "出 3 道类似题"];
 }
 
 function questionCard(q) {
@@ -331,7 +336,7 @@ function messageNode(m) {
 }
 
 const TOOL_DOING = { search_questions: "正在翻题库…", get_question: "正在取题目原文…", my_wrong_questions: "正在查你的错题…",
-  my_progress: "正在看你的学习概况…", my_exam_results: "正在查你的考试成绩…" };
+  my_progress: "正在看你的学习概况…", my_exam_results: "正在查你的考试成绩…", my_weak_points: "正在分析你的薄弱点…" };
 
 const seconds = (ms) => Math.max(1, Math.round(ms / 1000));
 
@@ -349,9 +354,10 @@ function fillBot(node, m) {
       thinkPlain: h("p", { class: "ai-status ai-thought" }),
       tools: h("div", { class: "ai-tools" }),
       md: h("div", { class: "ai-md" }),
+      go: h("div", { class: "ai-go", role: "group", "aria-label": "去练" }),
       foot: h("div", { class: "ai-foot" }),
     };
-    mount(node, e.avatar, h("div", { class: "ai-bot" }, e.status, e.think, e.thinkPlain, e.tools, e.md, e.foot));
+    mount(node, e.avatar, h("div", { class: "ai-bot" }, e.status, e.think, e.thinkPlain, e.tools, e.md, e.go, e.foot));
   }
   const waiting = m.pending && !m.content;
   e.avatar.dataset.state = m.pending ? "wait" : "idle";
@@ -375,15 +381,33 @@ function fillBot(node, m) {
   mount(e.tools, tools.map((t) => h("p", null, t)));
   node.classList.toggle("is-error", m.status === "error");
   mount(e.md, m.status === "error" ? h("p", null, m.content) : markdown(m.content || "", m.grounding?.unknown || []));
+  const go = m.go || m.meta?.go || [];
+  mount(e.go, go.map((g) => h("button", { type: "button", class: "btn btn-sm", onclick: () => goPractice(g) },
+    h("span", { class: "icon", "data-icon": "play", "aria-hidden": "true" }), h("span", null, "去练：", g.label))));
+  e.go.hidden = !go.length;
   const unknown = m.grounding?.unknown || [];
   const foot = [];
   const g = m.grounding?.status;
   if (g === "ok") foot.push(h("span", { class: "ai-g ok" }, "依据来自题库"));
   else if (g === "unverified") foot.push(h("span", { class: "ai-g warn" }, `含题库外的条款号，请核对：${unknown.join("、")}`));
-  else if (g === "none") foot.push(h("span", { class: "ai-g none" }, "题库未提供依据"));
+  else if (g === "none" && conv?.stable_id) foot.push(h("span", { class: "ai-g none" }, "题库未提供依据"));
   if (m.status === "partial") foot.push(h("span", { class: "ai-g none" }, "（未完成）"));
   mount(e.foot, foot);
   e.foot.hidden = !foot.length;
+}
+
+/** 「去练」：走现有练习流程。题量、顺序按学习台的练习设置；错题本与错题本页的练习一致（随机 50 题） */
+async function goPractice(g) {
+  try {
+    const data = await loadProfile();
+    const { order, count } = loadPrefs();
+    const bankId = data.bank_id;
+    const path = g.type === "wrong" ? practicePath({ bankId }, { source: "wrong", order: "random", count: 50 })
+      : g.type === "file" ? practicePath({ bankId, subjectIds: [g.id] }, { order, count })
+        : practicePath(myScope(data) || { bankId }, { order, count, qtypes: [g.qtype] });
+    closeAi();
+    location.hash = path;
+  } catch (err) { toastError(err); }
 }
 
 async function ask(text) {
@@ -408,17 +432,18 @@ async function ask(text) {
   els.newBtn.disabled = true;
   controller = new AbortController();
   let frame = 0;
+  // 先看是不是停在底部再画：最后一次会多出去练按钮，画完再判断就跟不上了
+  const paint = () => {
+    const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    fillBot(node, m);
+    if (nearBottom) list.scrollTop = list.scrollHeight;
+  };
   const repaint = () => {
     if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      fillBot(node, m);
-      const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
-      if (nearBottom) list.scrollTop = list.scrollHeight;
-    });
+    frame = requestAnimationFrame(() => { frame = 0; paint(); });
   };
   const ticker = setInterval(() => { if (!m.content) repaint(); }, 1000); // 秒数跳动
-  const body = { message: text, context };
+  const body = { message: text, context: text === WEAK_ASK ? { kind: "weak" } : context };
   if (conv.id) body.conversation_id = conv.id;
   else if (conv.stable_id) {
     body.stable_id = conv.stable_id;
@@ -438,6 +463,7 @@ async function ask(text) {
         else if (name === "error") m.error = data.message;
         else if (name === "done") {
           m.grounding = data.grounding;
+          m.go = data.go;
           m.status = data.status;
           if (data.remaining != null && status) { status.remaining = data.remaining; left.textContent = `今天还可问 ${data.remaining} 次`; }
         }
@@ -456,7 +482,7 @@ async function ask(text) {
     m.pending = false;
     if (m.error && !m.content) { m.status = "error"; m.content = m.error; }
     else if (m.error) toast(m.error, "warning");
-    fillBot(node, m);
+    paint();
     conv.messages.push(m);
     streaming = null;
     controller = null;

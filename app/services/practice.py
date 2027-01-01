@@ -11,6 +11,7 @@ from typing import Any
 
 from app.config import MAX_PRACTICE_COUNT
 from app.rules.scoring import grade
+from app.services import explanations
 from app.services.errors import bad_request, not_found
 from app.services.records import record_answer
 from app.services.trap_diff import trap_diff
@@ -56,7 +57,8 @@ def filters(conn: sqlite3.Connection, user, *, bank_id=None, include_facets: boo
 
 
 def questions(conn: sqlite3.Connection, user, *, bank_id=None, count: Any = 20, offset: int = 0,
-              order: str = "sequence", stable_ids: list[str] | None = None, **kwargs) -> dict:
+              order: str = "sequence", stable_ids: list[str] | None = None, study: bool = False, **kwargs) -> dict:
+    """study：看题模式，直接显示答案，所以带上原因说明；练习取题不带，提交后由 submit 给。"""
     from app.services.practice_selection import selection, matching_count
     bank = active_bank_id(conn, bank_id)
     sql, params = selection(conn, user, bank=bank, order=order, **kwargs)
@@ -90,6 +92,7 @@ def questions(conn: sqlite3.Connection, user, *, bank_id=None, count: Any = 20, 
         total = matching_count(conn, sql, params)
         # active stable_id 唯一，来源使用 EXISTS，避免 JOIN 放大和重复出题。
         rows = conn.execute("SELECT qv.*" + sql + " ORDER BY qv.id LIMIT ? OFFSET ?", (*params, limit, offset)).fetchall()
+    why = explanations.for_user(conn, user, rows) if study else {}
     out = []
     for row in rows:
         out.append({
@@ -101,6 +104,7 @@ def questions(conn: sqlite3.Connection, user, *, bank_id=None, count: Any = 20, 
             "basis": row["basis"], "outline_l1": row["outline_l1"], "outline_l2": row["outline_l2"],
             "specialty_name": None, "is_required": int(row["is_required"]),
             "is_protected": int(row["is_protected"]),
+            **({"why": why.get(row["stable_id"])} if study else {}),
         })
     return {"questions": out, "total": total, "returned": len(out)}
 
@@ -137,5 +141,6 @@ def submit(conn: sqlite3.Connection, user: dict | sqlite3.Row, *, bank_id: Any,
         "correct_answer": row["answer"], "answer": row["answer"],
         "analysis": row["analysis"], "basis": row["basis"],
         "analysis_diff": trap_diff(row["qtype"], row["answer"], row["stem"], row["analysis"]),
+        "why": explanations.for_user(conn, user, [row]).get(stable_id),
         "earned": earned, "score": snapshot["score"],
     }

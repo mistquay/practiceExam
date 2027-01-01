@@ -61,6 +61,6 @@ def scope_preview(person_category: str | None = None, specialty_code: str | None
 
 @router.get("/api/questions/search")
 def search_questions(q: str = Query(max_length=100), limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0),
-                     _user=Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
+                     user=Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
     """按题干、选项或答案搜题，列出所属题库与原始题库文件。"""
-    return question_search.search(conn, q, limit=limit, offset=offset)
+    return question_search.search(conn, user, q, limit=limit, offset=offset)
