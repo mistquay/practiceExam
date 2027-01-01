@@ -1134,41 +1134,22 @@ h1 + .plan-scope {
 
 /* ---------- 练习、看题 ---------- */
 
-/* 题干放在蓝色头部，选项和反馈在白底里，和手机一致 */
-.practice-main .question-card {
-  padding: 0 1.5rem 1.5rem;
-  overflow: hidden;
-}
-
+/* 题干和选项同在普通卡片里，靠字号、字重和一条浅分隔线分层；对错色带画在反馈框上，不画在卡片上 */
 .practice-main .question-card:is(.is-right, .is-wrong, .is-pending) {
   border-color: var(--panel-edge);
   box-shadow: var(--shadow);
 }
 
-.practice-main .q-header {
-  margin: 0 -1.5rem;
-  padding: 1.15rem 1.5rem 0.35rem;
-  background: var(--m-stem);
-  color: var(--m-stem-ink);
-}
-
-.practice-main .q-header .q-meta {
-  color: inherit;
-  opacity: 0.88;
-}
-
 .practice-main .q-no {
-  color: inherit;
+  color: var(--text-soft);
   font-size: 1rem;
 }
 
 .practice-main .q-stem {
-  margin: 0 -1.5rem 1.25rem;
-  padding: 0.25rem 1.5rem 1.4rem;
-  background: var(--m-stem);
-  color: var(--m-stem-ink);
+  margin-bottom: 1.25rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border-soft);
   font-size: 1.25rem;
-  line-height: 1.7;
 }
 
 .practice-main .question-card .question-feedback {

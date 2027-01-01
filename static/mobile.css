@@ -833,7 +833,7 @@ body:has(.dock.show) .container {
   display: none;
 }
 
-/* 题干放在蓝色头部，选项是大块（只在练习页；整卷连排的考试页用普通卡片） */
+/* 题干单独一张普通卡片，选项是下面的大块，靠字号和间距分开（只在练习、看题页；整卷连排的考试页用普通卡片） */
 .practice-main .question-card {
   padding: 0;
   border: 0;
@@ -849,33 +849,27 @@ body:has(.dock.show) .container {
 
 .practice-main .q-header {
   margin: 0;
-  padding: 14px 18px 4px;
+  padding: 14px 18px 6px;
+  border: 1px solid var(--panel-edge);
+  border-bottom: 0;
   border-radius: 22px 22px 0 0;
-  background: var(--m-stem);
-  color: var(--m-stem-ink);
-}
-
-.practice-main .q-header .q-meta {
-  color: inherit;
-  opacity: 0.88;
+  background: var(--panel);
 }
 
 .practice-main .q-no {
-  color: inherit;
+  color: var(--text-soft);
 }
 
 .practice-main .q-stem {
-  padding: 4px 18px 18px;
+  margin: 0 0 22px;
+  padding: 4px 18px 20px;
+  border: 1px solid var(--panel-edge);
+  border-top: 0;
   border-radius: 0 0 22px 22px;
-  background: var(--m-stem);
-  color: var(--m-stem-ink);
-  font-size: 1.0625rem;
+  background: var(--panel);
+  font-size: 1.125rem;
   font-weight: 600;
   line-height: 1.75;
-}
-
-.practice-main .q-options {
-  margin-top: 14px;
 }
 
 .practice-main .question-card.is-right .question-feedback { border-left: 4px solid var(--ok); }

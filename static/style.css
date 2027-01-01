@@ -59,12 +59,9 @@
   --todo: #d6dfee;
   --focus: #2b62f0;
   --m-tick: #c8d4ea; /* 圆环外圈刻度 */
-  /* 「开始 / 继续练习」大按钮、练习页题干头部、首卡柔光 */
+  /* 「开始 / 继续练习」大按钮、首卡柔光 */
   --m-go: linear-gradient(135deg, #4a86ff 0%, #2a5ff0 100%);
   --m-go-shadow: 0 10px 22px -6px rgba(43, 98, 240, 0.45);
-  --m-stem: #2f68f2;
-  --m-stem-ink: #ffffff;
-  --m-stem-chip: rgba(255, 255, 255, 0.2);
   --m-glow: radial-gradient(55% 60% at 20% 55%, rgba(64, 124, 255, 0.12), transparent 70%);
   /* AI 专用色：只用在 AI 入口和面板强调上，和主蓝、答对绿、答错红、薄弱橙分开 */
   --ai: #7c3aed;
@@ -3390,9 +3387,6 @@ kbd {
     --m-tick: #2b385a;
     --m-go: linear-gradient(135deg, #3f7dff 0%, #2451dc 100%);
     --m-go-shadow: 0 10px 28px -6px rgba(56, 112, 255, 0.5);
-    --m-stem: #16244a;
-    --m-stem-ink: #eef3ff;
-    --m-stem-chip: rgba(130, 165, 255, 0.18);
     --m-glow: radial-gradient(50% 62% at 20% 55%, rgba(70, 125, 255, 0.28), transparent 72%);
 
     --t-single: #6b93ff;
