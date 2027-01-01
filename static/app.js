@@ -23,8 +23,11 @@ const routes = [
   { pattern: "/search", load: () => import("./views/search.js") },
   { pattern: "/mock", load: () => import("./views/mock.js") },
   { pattern: "/practice", load: () => import("./views/practice.js") },
+  { pattern: "/study", load: () => import("./views/study.js") },
   { pattern: "/exam/:id", load: () => import("./views/exam.js") },
   { pattern: "/wrong", load: () => import("./views/wrong-book.js") },
+  { pattern: "/favorites", load: () => import("./views/saved.js") },
+  { pattern: "/notes", load: () => import("./views/saved.js") },
   { pattern: "/records", load: () => import("./views/practice-records.js") },
   { pattern: "/history", load: () => import("./views/exam-history.js") },
   { pattern: "/me", load: () => import("./views/me.js") },
@@ -40,7 +43,7 @@ root.parentNode.insertBefore(pwdBanner, root);
 
 /* ---------- 手机外壳（≤768px；电脑和平板上 .m-only 不显示，见 style.css、mobile.css） ----------
    页签页（学习台 / 题库 / 考试 / 我的）：页头 + 底部悬浮导航和「继续 / 开始」主按钮；
-   二级页（搜题、错题本、记录、改范围、管理）：页头只有返回；答题、考试作答：都不显示。 */
+   二级页（搜题、错题本、收藏、笔记、记录、改范围、管理）：页头只有返回；答题、看题、考试作答：都不显示。 */
 const M_TABS = [["/", "学习台", "home"], ["/bank", "题库", "bank"], ["/mock", "考试", "exam"], ["/me", "我的", "user"]];
 const mHead = h("header", { class: "m-head m-only" });
 const mTabs = h("nav", { class: "m-tabbar m-only", "aria-label": "主导航" });
@@ -49,7 +52,7 @@ document.body.append(mTabs);
 let lastTab = "/";
 
 function mobileKind(path, query) {
-  if (path === "/practice" || path.startsWith("/exam/")) return "full";
+  if (path === "/practice" || path === "/study" || path.startsWith("/exam/")) return "full";
   if (path === "/" && query.get("setup") === "1") return "sub";
   return M_TABS.some(([href]) => href === path) ? "tab" : "sub";
 }
@@ -280,6 +283,8 @@ const NAV_LINKS = [
   ["/search", "搜题", "search"],
   ["/mock", "模拟考试", "exam"],
   ["/wrong", "错题本", "wrong"],
+  ["/favorites", "收藏", "star"],
+  ["/notes", "笔记", "note"],
   ["/records", "练习记录", "records"],
   ["/history", "考试记录", "history"],
   ["/admin", "管理", "admin"],

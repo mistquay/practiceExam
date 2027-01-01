@@ -2,6 +2,7 @@
 import { searchQuestions } from "../api/catalog.js";
 import { h, mount, errorBox } from "../components/dom.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
+import { favoriteButton, reloadFavorites } from "../components/favorite.js";
 import { askAiButton } from "../components/ai-panel.js";
 
 const PAGE = 20;
@@ -23,6 +24,7 @@ export async function render(view, { query }) {
         h("label", { class: "search" }, h("span", { class: "sr-only" }, "搜索题目"), h("span", { class: "icon" }), input))),
     body, pager);
   reloadNotes();
+  reloadFavorites();
   load();
 
   async function load() {
@@ -71,7 +73,8 @@ function card(item, words) {
       item.is_protected ? h("span", { class: "tag weak" }, "保命题") : null,
       h("span", { class: "tag" }, item.bank_name),
       [item.outline_l1, item.outline_l2].filter(Boolean).length
-        ? h("span", { class: "hint" }, [item.outline_l1, item.outline_l2].filter(Boolean).join(" / ")) : null),
+        ? h("span", { class: "hint" }, [item.outline_l1, item.outline_l2].filter(Boolean).join(" / ")) : null,
+      favoriteButton(item.stable_id)),
     h("p", { class: "search-stem" }, mark(item.stem, words)),
     choice ? h("ol", { class: "search-opts" }, options.map(([key, text]) =>
       h("li", { class: item.answer.includes(key) ? "right" : null }, h("b", null, key), h("span", null, mark(text, words))))) : null,

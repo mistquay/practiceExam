@@ -185,9 +185,9 @@ def page_info(conn: sqlite3.Connection, user_id: int, row: sqlite3.Row | None, c
     """提问时页面上的情况：本次作答（练习/记录页由前端给，回看页从本人已交卷的考试取）。"""
     info: dict[str, Any] = {}
     kind = ctx.get("kind")
-    if kind in {"practice", "review", "wrong", "search", "records"}:
+    if kind in {"practice", "review", "wrong", "search", "records", "study", "favorite", "note"}:
         info["页面"] = {"practice": "练习", "review": "交卷回看", "wrong": "错题本", "search": "搜题",
-                      "records": "练习记录"}[kind]
+                      "records": "练习记录", "study": "看题（不作答，直接看答案）", "favorite": "收藏", "note": "笔记题库"}[kind]
     choice = str(ctx.get("choice") or "").strip().upper()
     if choice and _CHOICE.match(choice):
         info["本次作答"] = choice

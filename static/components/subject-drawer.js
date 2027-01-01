@@ -6,13 +6,14 @@ import { onBack } from "./back-close.js";
 const TYPES = [["单选题", "单选", "t-single"], ["多选题", "多选", "t-multi"], ["判断题", "判断", "t-judge"], ["简答题", "简答", "t-short"]];
 const MODES = [["sequence", "all", "顺序"], ["random", "all", "随机"], ["sequence", "unpracticed", "只练新题"], ["random", "wrong", "只练错题"]];
 
-export function createSubjectDrawer({ onStart, onToggleSelect }) {
+export function createSubjectDrawer({ onStart, onStudy, onToggleSelect }) {
   const scrim = h("div", { class: "scrim" });
   const title = h("h2", { id: "drawer-title" });
   const meta = h("span", { class: "hint" });
   const persons = h("div", { class: "chips" });
   const body = h("div", { class: "dr-body" });
   const toggleBtn = h("button", { type: "button", class: "btn btn-outline" });
+  const studyBtn = h("button", { type: "button", class: "btn btn-outline", onclick: () => onStudy(current) }, "看题");
   const startBtn = h("button", { type: "button", class: "btn btn-primary" }, "开始练习");
   const closeBtn = h("button", { type: "button", class: "icon-btn", "aria-label": "关闭" }, h("span", { class: "icon", "data-icon": "close" }));
   const el = h("aside", { class: "drawer", role: "dialog", "aria-modal": "true", "aria-labelledby": "drawer-title", "aria-hidden": "true" },
@@ -20,7 +21,7 @@ export function createSubjectDrawer({ onStart, onToggleSelect }) {
       h("div", { class: "row-between" }, h("div", { style: "display:grid;gap:4px;min-width:0" }, meta, title), closeBtn),
       persons),
     body,
-    h("div", { class: "dr-foot" }, toggleBtn, startBtn));
+    h("div", { class: "dr-foot" }, toggleBtn, studyBtn, startBtn));
   let lastFocus = null, current = null, release = () => {};
 
   closeBtn.addEventListener("click", close);

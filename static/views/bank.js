@@ -54,6 +54,7 @@ export async function render(view, { navigate }) {
     h("div", { class: "sum" }, dockTitle, dockNames), dockBtns);
   const drawer = createSubjectDrawer({
     onStart: (s, opts) => navigate(practicePath({ bankId, subjectIds: [s.id] }, opts)),
+    onStudy: (s) => navigate(`/study?file=${s.id}`),
     onToggleSelect: (s) => { selected.has(s.id) ? selected.delete(s.id) : selected.add(s.id); drawRows(); drawDock(); },
   });
   let searchTimer = null;
@@ -180,7 +181,9 @@ export async function render(view, { navigate }) {
       h("td", { class: "r num c-cnt" }, h("span", { class: "n" }, s.total), s.protected ? h("small", { class: "sub" }, `保命 ${s.protected}`) : null),
       h("td", { class: "c-prog" }, h("div", { class: "prog" }, h("div", { class: `bar ${st}` }, h("i", { style: `width:${v.n ? v.practiced / v.n * 100 : 0}%` })),
         h("span", { class: "num" }, v.practiced ? [h("span", { class: "m-hide" }, `${STATE_TEXT[st]} `), `${v.practiced}/${v.n}`] : "未开始"))),
-      h("td", { class: "r c-act" }, h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: go },
+      h("td", { class: "r c-act" },
+        h("button", { type: "button", class: "btn btn-ghost btn-sm", title: "直接看题目、答案和解析", onclick: () => navigate(`/study?file=${s.id}`) }, "看题"),
+        h("button", { type: "button", class: "btn btn-ghost btn-sm", onclick: go },
         v.practiced === 0 ? "练习" : v.practiced >= v.n ? "复习" : "继续")));
   }
 

@@ -1,4 +1,4 @@
-// 题目笔记：每个用户每题一条纯文本笔记（按 stable_id 识别同一题），出现在练习反馈、交卷回看、搜题结果里。
+// 题目笔记：每个用户每题一条纯文本笔记（按 stable_id 识别同一题），出现在练习反馈、看题、交卷回看、搜题结果、收藏和笔记题库里。
 // 考试作答中不渲染本组件，避免变相提示。
 import { get, put, del } from "../api/http.js";
 import { h, mount } from "./dom.js";
@@ -13,8 +13,11 @@ export function reloadNotes() {
   notes.catch(() => {});
 }
 
-/** 某题的笔记区：无笔记时一个「写笔记」按钮，有笔记时显示内容与编辑 / 删除 */
-export function noteBox(stableId) {
+/** 当前笔记数（收藏 / 笔记页切换按钮上的数量） */
+export const noteCount = () => notes.then((map) => map.size);
+
+/** 某题的笔记区：无笔记时一个「写笔记」按钮，有笔记时显示内容与编辑 / 删除；onChange(更新时间) 在保存后调用，删除后不带参数 */
+export function noteBox(stableId, onChange) {
   const box = h("div", { class: "q-note" });
   if (!notes) reloadNotes();
   notes.then((map) => show(map), () => {});
@@ -45,9 +48,10 @@ export function noteBox(stableId) {
       if (!content) { input.focus(); return; }
       saveBtn.disabled = true;
       try {
-        await put(`/api/notes/${encodeURIComponent(stableId)}`, { content });
+        const saved = await put(`/api/notes/${encodeURIComponent(stableId)}`, { content });
         map.set(stableId, content);
         show(map);
+        onChange?.(saved.updated_at);
       } catch (err) { toastError(err); saveBtn.disabled = false; }
     } },
       input,
@@ -63,6 +67,7 @@ export function noteBox(stableId) {
       await del(`/api/notes/${encodeURIComponent(stableId)}`);
       map.delete(stableId);
       show(map);
+      onChange?.();
     } catch (err) { toastError(err); }
   }
 

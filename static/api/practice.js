@@ -24,6 +24,9 @@ export async function fetchPracticeQuestions(p) {
   return listOf(data, "questions");
 }
 
+/** 看题模式：按顺序分批取题（含答案、解析），只读，不写练习记录 */
+export const fetchStudyPage = async (params) => listOf(await get("/api/practice/questions", params), "questions");
+
 export const fetchPracticeFilters = (params) => get("/api/practice/filters", params);
 
 /** 服务端判分并写入练习记录 / 错题本。 */

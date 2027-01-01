@@ -14,6 +14,7 @@ import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
 import { countUp, scoreRing } from "../components/motion.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
+import { reloadFavorites } from "../components/favorite.js";
 import { askAiButton, refreshAi, withAsk } from "../components/ai-panel.js";
 import { onBack } from "../components/back-close.js";
 
@@ -29,6 +30,7 @@ function stopResultNav() {
 export async function render(view, { params }) {
   const attemptId = params.id;
   mount(view, loading("正在加载试卷…"));
+  reloadFavorites();
   let attempt;
   try {
     attempt = await getAttempt(attemptId);

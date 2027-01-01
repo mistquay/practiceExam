@@ -6,6 +6,7 @@ from typing import Any
 
 from app.services.db import write_tx
 from app.services.errors import bad_request, not_found
+from app.services.saved_questions import saved_questions
 from app.services.util import now_iso
 
 
@@ -14,6 +15,11 @@ def list_notes(conn: sqlite3.Connection, user: dict | sqlite3.Row) -> list[dict[
         "SELECT stable_id, content, updated_at FROM question_notes WHERE user_id = ?", (user["id"],)
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def list_note_questions(conn: sqlite3.Connection, user: dict | sqlite3.Row) -> list[dict[str, Any]]:
+    """笔记题库：本人写过笔记的题目全文，最近改过的在前。笔记内容由 list_notes 提供。"""
+    return saved_questions(conn, user, "question_notes", "updated_at")
 
 
 def save_note(conn: sqlite3.Connection, user: dict | sqlite3.Row, stable_id: str, content: str) -> dict[str, Any]:

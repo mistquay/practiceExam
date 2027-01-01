@@ -360,6 +360,9 @@ main:focus {
 [data-icon="key"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='15' r='4'/%3E%3Cpath d='M11 12l9-9M17 6l3 3M14 9l2 2'/%3E%3C/svg%3E"); }
 [data-icon="star"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.7 6.1 6.6.6-5 4.4 1.5 6.5L12 17.2 6.2 20.6l1.5-6.5-5-4.4 6.6-.6z'/%3E%3C/svg%3E"); }
 
+[data-icon="star-fill"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.7 6.1 6.6.6-5 4.4 1.5 6.5L12 17.2 6.2 20.6l1.5-6.5-5-4.4 6.6-.6z'/%3E%3C/svg%3E"); }
+[data-icon="note"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8.5 19 4 20zM14.5 6l3.5 3.5'/%3E%3C/svg%3E"); }
+[data-icon="read"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 6.5C10 5 7 4.5 3.5 5v13.5c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5V20'/%3E%3C/svg%3E"); }
 [data-icon="close"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E"); }
 [data-icon="arrow"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E"); }
 [data-icon="redo"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 3-6.7L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E"); }
@@ -5767,5 +5770,233 @@ mark.ai-unknown {
   .q-option {
     gap: 0.6rem;
     padding: 0.65rem 0.75rem;
+  }
+}
+
+/* ───────────────────────── 收藏与看题模式 ───────────────────────── */
+
+/* 收藏：星形，空心是没收藏、实心是已收藏；考试里的「标记」是橙色小旗，两个并排也分得清 */
+.q-fav {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.55rem;
+  font: inherit;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.q-fav .icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.7 6.1 6.6.6-5 4.4 1.5 6.5L12 17.2 6.2 20.6l1.5-6.5-5-4.4 6.6-.6z'/%3E%3C/svg%3E");
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.q-fav.on .icon {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.7 6.1 6.6.6-5 4.4 1.5 6.5L12 17.2 6.2 20.6l1.5-6.5-5-4.4 6.6-.6z'/%3E%3C/svg%3E");
+}
+
+.q-fav:hover {
+  border-color: var(--primary-line);
+  color: var(--primary);
+}
+
+.q-fav.on {
+  border-color: var(--primary-line);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.q-mark,
+.q-no {
+  white-space: nowrap;
+}
+
+.search-meta .q-fav {
+  margin-left: auto;
+}
+
+.saved-detail {
+  display: grid;
+  gap: 0.4rem;
+  line-height: 1.7;
+}
+
+.saved-detail[hidden] {
+  display: none;
+}
+
+.saved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 0.8rem;
+}
+
+.saved-actions > .btn-ghost {
+  margin-left: auto;
+}
+
+/* 学习台的看题入口：浅蓝底，和深色的「开始练习」并排但不抢主次 */
+.study-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 20px 8px 16px;
+  border: 1px solid var(--primary-line);
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.study-entry:hover {
+  border-color: var(--primary);
+}
+
+.study-entry:active {
+  transform: scale(0.97);
+}
+
+.study-entry .icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.study-entry b {
+  font-size: 0.95rem;
+}
+
+.study-entry small {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+
+/* 题库文件行：「看题」「练习」并排 */
+.bank-list .c-act .btn + .btn {
+  margin-left: 6px;
+}
+
+.bank-list .c-act {
+  white-space: nowrap;
+}
+
+.study-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+
+.study-resume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  color: var(--text-soft);
+}
+
+.study-card {
+  scroll-margin-top: calc(var(--sticky-top) + 8px);
+}
+
+.study-actions {
+  justify-content: space-between;
+}
+
+.study-jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.study-jump .input {
+  display: inline-block;
+  width: 5em;
+}
+
+/* 范围可能有 900 多题：题号区自己滚动，当前题保持在中间 */
+.study-nav {
+  max-height: min(52vh, 460px);
+  margin-bottom: 0.75rem;
+  padding: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 1080px) {
+  .study-nav {
+    max-height: 150px;
+  }
+}
+
+/* 收藏 / 笔记切换，右侧是「看题」「练习这些题」 */
+.saved-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+/* 顶部导航多了「收藏」「笔记」两项：收紧每项留白，让末尾的「考试记录」「管理」照常看得到 */
+@media (min-width: 769px) {
+  :root:not([data-nav="side"]) .main-nav a {
+    padding-inline: 4.5px;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1180px) {
+  :root:not([data-nav="side"]) .main-nav a {
+    padding-inline: 3.5px;
+  }
+
+  :root:not([data-nav="side"]) .chip-dir .t {
+    max-width: 4em;
+  }
+
+  :root:not([data-nav="side"]) .user-name > span:last-child {
+    max-width: 3em;
+  }
+}
+
+/* 小平板：范围胶囊只留星形，完整范围在按钮的 title 里 */
+@media (min-width: 769px) and (max-width: 899px) {
+  .chip-dir .t {
+    display: none;
+  }
+
+  .chip-dir {
+    padding-right: 6px;
+  }
+}
+
+/* 平板：错题本操作列只留星形，不把前面的列挤窄（按钮的 title 说明用途） */
+@media (min-width: 769px) and (max-width: 1080px) {
+  .wrong-list .q-fav > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }

@@ -45,6 +45,10 @@ export function practicePath(scope, { source = "all", order = "sequence", count 
   return `/practice?${q}`;
 }
 
+/** 练收藏（favorite）或写过笔记（noted）的题：全部（单次上限 200 道），随机顺序，与错题本的练习一致 */
+export const savedPracticePath = (bankId, source, qtypes = []) =>
+  practicePath({ bankId }, { source, order: "random", count: 200, qtypes });
+
 /** 模拟考试链接：按所选题库文件组卷时带上文件 */
 export function mockPath(scope) {
   const q = new URLSearchParams();

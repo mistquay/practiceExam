@@ -17,6 +17,12 @@ def list_notes(user=Depends(current_user), conn: sqlite3.Connection = Depends(ge
     return {"notes": note_service.list_notes(conn, user)}
 
 
+@router.get("/questions")
+def list_note_questions(user=Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
+    """笔记题库，含答案与解析；只有笔记页和「看题」用。"""
+    return {"items": note_service.list_note_questions(conn, user)}
+
+
 @router.put("/{stable_id}")
 def save_note(stable_id: str, body: NoteIn, user=Depends(current_user),
               conn: sqlite3.Connection = Depends(get_conn)):

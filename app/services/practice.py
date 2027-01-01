@@ -55,7 +55,7 @@ def filters(conn: sqlite3.Connection, user, *, bank_id=None, include_facets: boo
             "total": total}
 
 
-def questions(conn: sqlite3.Connection, user, *, bank_id=None, count: Any = 20,
+def questions(conn: sqlite3.Connection, user, *, bank_id=None, count: Any = 20, offset: int = 0,
               order: str = "sequence", stable_ids: list[str] | None = None, **kwargs) -> dict:
     from app.services.practice_selection import selection, matching_count
     bank = active_bank_id(conn, bank_id)
@@ -89,7 +89,7 @@ def questions(conn: sqlite3.Connection, user, *, bank_id=None, count: Any = 20,
     else:
         total = matching_count(conn, sql, params)
         # active stable_id 唯一，来源使用 EXISTS，避免 JOIN 放大和重复出题。
-        rows = conn.execute("SELECT qv.*" + sql + " ORDER BY qv.id LIMIT ?", (*params, limit)).fetchall()
+        rows = conn.execute("SELECT qv.*" + sql + " ORDER BY qv.id LIMIT ? OFFSET ?", (*params, limit, offset)).fetchall()
     out = []
     for row in rows:
         out.append({

@@ -263,6 +263,9 @@ small.num,
 .num.code,
 .q-meta,
 .q-mark,
+.q-fav,
+.study-entry small,
+.study-resume,
 .drawer h3,
 .drawer .num,
 .ai-source-label,
@@ -931,8 +934,15 @@ body:has(.dock.show) .container {
   font-size: 0.9375rem;
 }
 
-.q-mark {
+.q-mark,
+.q-fav {
   min-height: 40px;
+}
+
+/* 第 N 题、保命题、收藏、标记放不下时整块换行，不拆字 */
+.q-head-l {
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 
 /* ---------- 练习：全屏答题 ---------- */
@@ -1779,4 +1789,101 @@ body:has(.dock.show) .container {
   .quick button:active {
     transform: none;
   }
+}
+
+/* ---------- 看题模式 ---------- */
+
+.study-entry {
+  display: flex;
+  width: 100%;
+  min-height: 62px;
+  margin-top: 10px;
+  padding: 10px 16px 10px 25px;
+  gap: 24px;
+  border-radius: 22px;
+}
+
+.study-entry b {
+  font-size: 1.0625rem;
+}
+
+.study-bar {
+  margin-bottom: 8px;
+}
+
+.study-bar > b {
+  font-size: 0.9375rem;
+}
+
+/* 题型一行横滑 */
+.study-types {
+  width: calc(100% + 28px);
+  margin: 0 -14px;
+  padding: 2px 14px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.study-types .chip {
+  flex: none;
+  min-height: 40px;
+}
+
+.study-side:not(.m-open) .study-nav {
+  margin-bottom: 0 !important;
+}
+
+/* 跳题、从头开始收在「全部题号」抽屉里，平时只留一行题号 */
+.study-side:not(.m-open) .study-jump {
+  display: none;
+}
+
+.study-side.m-open .study-jump {
+  position: sticky;
+  top: -16px;
+  z-index: 1;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  background: var(--surface);
+}
+
+/* ---------- 加了按钮的行：放不下时按钮整行下移或收窄留白，不盖住文字 ---------- */
+
+.bank-list {
+  container-type: inline-size;
+}
+
+@container (max-width: 21rem) {
+  .bank-list .otable td.c-act {
+    grid-column: 2 / -1;
+    grid-row: 4;
+    margin-top: 8px;
+  }
+}
+
+.dr-foot {
+  flex-wrap: wrap;
+  padding: 14px 14px;
+}
+
+.dr-foot .btn {
+  flex: 1 1 auto;
+  padding-inline: 10px;
+}
+
+.wrong-list .actions-inline {
+  gap: 6px;
+}
+
+.wrong-list .actions-inline :is(.btn, .q-fav) {
+  padding-inline: 8px;
+}
+
+.saved-actions {
+  gap: 6px;
+}
+
+.saved-actions .btn {
+  padding-inline: 9px;
 }

@@ -2,6 +2,7 @@
 // 只负责渲染题干 / 选项 / 作答控件并读取考生的选择（choice），不接触任何判分依据；
 // 判分反馈由各自视图追加到 .question-feedback 区域。
 import { h } from "./dom.js";
+import { favoriteButton } from "./favorite.js";
 
 const JUDGE_DEFAULT = [
   { key: "A", text: "正确" },
@@ -96,7 +97,8 @@ export function renderQuestionCard(question, index, { choice = "", disabled = fa
       { class: "q-header" },
       h("span", { class: "q-head-l" },
         h("span", { class: "q-no", id: titleId }, `第 ${index + 1} 题`),
-        Number(question.is_protected) ? h("span", { class: "badge badge-warn" }, "保命题") : null),
+        Number(question.is_protected) ? h("span", { class: "badge badge-warn" }, "保命题") : null,
+        favoriteButton(question.stable_id)),
       h("span", { class: "q-meta" }, metaParts)
     ),
     h("div", { class: "q-stem", id: stemId }, question.stem || question.question || ""),

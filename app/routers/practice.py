@@ -38,11 +38,11 @@ def filters(facets: bool = True, options=Depends(practice_filters), user=Depends
 
 
 @router.get("/questions")
-def questions(count: int = Query(default=20, ge=1, le=200),
+def questions(count: int = Query(default=20, ge=1, le=200), offset: int = Query(default=0, ge=0),
               stable_ids: list[str] = Query(default=[], max_length=200), options=Depends(practice_filters),
               user=Depends(current_user), conn: sqlite3.Connection = Depends(get_conn)):
-    # 练习 DTO 可含参考答案与解析；考试仍使用独立白名单 DTO。
-    return practice_service.questions(conn, user, count=count, stable_ids=stable_ids, **options)
+    # 练习 DTO 可含参考答案与解析；考试仍使用独立白名单 DTO。offset 供看题模式按顺序分批取题。
+    return practice_service.questions(conn, user, count=count, offset=offset, stable_ids=stable_ids, **options)
 
 
 @router.post("/submit")

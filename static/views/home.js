@@ -12,6 +12,7 @@ import { subjectProgress, progressState, STATE_TEXT } from "../components/progre
 import { h, mount, loading, errorBox } from "../components/dom.js";
 import { countUp } from "../components/motion.js";
 import { loadPrefs, savePrefs, clampCount, MAX_COUNT } from "../state/home-prefs.js";
+import { loadStudy } from "../state/study-progress.js";
 import { onBack } from "../components/back-close.js";
 import { examChart, showExamBanner, mRing, svg } from "../components/home-widgets.js";
 
@@ -128,6 +129,16 @@ export async function render(view, { navigate, query }) {
       rnd.el.textContent = String(actual);
       rnd.btn.disabled = poolN === 0;
     }
+  }
+
+  /** 看题模式入口（手机首卡、电脑主卡共用）：看过就显示看到第几题 */
+  function studyEntry() {
+    const { qtype, at } = loadStudy(scope);
+    return h("button", { type: "button", class: "study-entry", onclick: () => navigate("/study") },
+      h("span", { class: "icon", "data-icon": "read", "aria-hidden": "true" }),
+      h("span", null, h("b", null, "看题模式"),
+        h("small", null, at[qtype] ? `接着看第 ${at[qtype] + 1} / ${qtype ? scopeTypes[qtype] : totals.n} 题`
+          : [h("span", { class: "nw" }, "直接看答案和解析，"), h("span", { class: "nw" }, "适合初学")])));
   }
 
   /* ---------- 考试范围进度与练习设置 ---------- */
@@ -296,7 +307,7 @@ export async function render(view, { navigate, query }) {
         strip(),
         scale()),
       prefsBar(),
-      h("div", { class: "actions" }, resume,
+      h("div", { class: "actions" }, resume, studyEntry(),
         draft ? h("button", { type: "button", class: "btn btn-ghost btn-sm",
           onclick: () => { clearPracticeDraft(); navigate("/"); } }, "结束上次练习") : null,
         h("button", { type: "button", class: "btn btn-outline", onclick: () => navigate("/mock") }, "按考试范围模拟考试")));
@@ -348,6 +359,7 @@ export async function render(view, { navigate, query }) {
           legendItem("var(--ok)", "已掌握", sum.done), legendItem("var(--primary)", "练习中", sum.doing),
           legendItem("var(--warn)", "正确率低于 70%", sum.weak), legendItem("var(--todo)", "未练", sum.todo))),
       go,
+      studyEntry(),
       h("div", { class: "m-qset", role: "group", "aria-label": "练习设置" },
         h("div", { class: "seg m-seg-count", role: "group", "aria-label": "题量" },
           COUNT_PRESETS.map((num) => segBtn(`${num} 题`, () => prefs.count === num, () => { prefs.count = num; }))),

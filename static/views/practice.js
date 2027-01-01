@@ -13,6 +13,7 @@ import { toast, toastError } from "../components/toast.js";
 import { confirmDialog } from "../components/dialog.js";
 import { trapDiffNode } from "../components/trap-diff.js";
 import { noteBox, reloadNotes } from "../components/question-note.js";
+import { reloadFavorites } from "../components/favorite.js";
 import { askAiButton, withAsk } from "../components/ai-panel.js";
 import { wrongPracticePath } from "./wrong-book.js";
 import { paintKey } from "./self-test-review.js";
@@ -22,7 +23,7 @@ import { mRing } from "../components/home-widgets.js";
 const AUTO_NEXT_MS = 1000;
 const PLACEHOLDERS = new Set(["\\", "/", "-", "—", "无"]);
 
-function normAnswer(raw) {
+export function normAnswer(raw) {
   const text = raw == null ? "" : String(raw).trim();
   if (!text || PLACEHOLDERS.has(text)) return "";
   return text.replace(/[\s,，、;；]+/g, "").toUpperCase();
@@ -76,6 +77,7 @@ export async function render(view, { query, navigate }) {
 
   mount(view, loading("正在抽题…"));
   reloadNotes();
+  reloadFavorites();
   let questions;
   try {
     if (saved) {

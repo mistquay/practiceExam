@@ -95,7 +95,7 @@ def selection(conn: sqlite3.Connection, user, *, bank: int,
         bundle = _facets_bundle(conn, bank)
         if not set(specialties) <= bundle["specialty_codes"]:
             raise bad_request("无效专业")
-    if order not in ("sequence", "random") or source not in ("all", "wrong", "unpracticed"):
+    if order not in ("sequence", "random") or source not in ("all", "wrong", "unpracticed", "noted", "favorite"):
         raise bad_request("无效的练习顺序或题目范围")
     # 多选题型取并集，同时兼容旧链接和接口的单题型参数。
     selected_qtypes = list(dict.fromkeys([*(qtypes or []), *([qtype] if qtype else [])]))
@@ -145,6 +145,12 @@ def selection(conn: sqlite3.Connection, user, *, bank: int,
         params.extend(selected_qtypes)
     if source == "wrong":
         sql += " AND EXISTS (SELECT 1 FROM wrong_book w WHERE w.user_id = ? AND w.stable_id = qv.stable_id)"
+        params.append(user["id"])
+    elif source == "noted":
+        sql += " AND EXISTS (SELECT 1 FROM question_notes n WHERE n.user_id = ? AND n.stable_id = qv.stable_id)"
+        params.append(user["id"])
+    elif source == "favorite":
+        sql += " AND EXISTS (SELECT 1 FROM question_favorites f WHERE f.user_id = ? AND f.stable_id = qv.stable_id)"
         params.append(user["id"])
     elif source == "unpracticed":
         sql += " AND NOT EXISTS (SELECT 1 FROM practice_records p WHERE p.user_id = ? AND p.stable_id = qv.stable_id)"

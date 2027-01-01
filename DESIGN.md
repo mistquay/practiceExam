@@ -46,8 +46,8 @@
 - **样式分离**：手机样式全部在 `static/mobile.css`，`index.html` 用 `media="(max-width: 768px)"` 引入，宽屏不生效。手机专用节点带 `.m-only`，`style.css` 在 ≥769px 时 `display: none !important`；练习页进度栏的 `.m-side-head` 在宽屏是 `display: contents`，布局与原来一致。
 - **外壳**（`app.js` 的 `renderMobileChrome`）：`<html data-m>` 标记页型。
   - `tab`：学习台 / 题库 / 考试（`#/mock`）/ 我的（`#/me`，只在手机有，宽屏访问回学习台）。页头放标题、搜题（学习台和题库）、紫色「AI 答疑」；底部悬浮胶囊导航，右侧圆形主按钮：有本范围练习草稿显示「继续」，否则按学习台设置「开始」。
-  - `sub`：搜题、错题本、练习记录、考试记录、修改范围、管理。页头只有「返回」（回到上一个页签），页面自己的标题照常显示，不显示底部导航。
-  - `full`：练习、考试作答与成绩。没有页头和底部导航，底部是操作栏。
+  - `sub`：搜题、错题本、收藏、笔记、练习记录、考试记录、修改范围、管理。页头只有「返回」（回到上一个页签），页面自己的标题照常显示，不显示底部导航。
+  - `full`：练习、看题、考试作答与成绩。没有页头和底部导航，底部是操作栏。
   - 顶栏（站名、范围胶囊、姓名、改密、退出）手机上隐藏，入口在「我的」；改密提醒条照常在页面最上方。
 - **学习台首卡**（`home.js` `mobileHero`）：范围（原安规加问候）、带刻度的圆环和图例、继续 / 开始练习大按钮、题量 10/20/50/100、只练新题 / 全部题目、顺序 / 随机直接点；题型和自定义题量在「练习设置」底部抽屉；概况四块 2×2。设置与宽屏的设置条共用同一份 `prefs` 和本机键 `practice-exam:home-practice-prefs`（读写在 `state/home-prefs.js`）。分段进度条放在「我的考试范围」卡顶部。
 - **练习**：题号排成一行横滑、当前题居中；「全部题号」把同一个面板升成底部抽屉。题干在蓝色头部（`--m-stem`），选项是大块，原生单选 / 复选框藏起来、字母做成徽标（多选方角）。底部操作栏「上一题｜提交本题｜下一题」，答完后中间变「下一题 / 完成」；「查看解析」在选项下面。
@@ -61,7 +61,7 @@
 
 ## 图标
 
-自绘描边 SVG，做成 CSS 遮罩：`<span class="icon" data-icon="名称">`，颜色跟随文字。不用 emoji 或字符充当图标。已有：home、bank、exam、wrong、records、history、admin、layout-side、layout-top、logout、star、close、arrow、redo、shield、plus、shuffle。
+自绘描边 SVG，做成 CSS 遮罩：`<span class="icon" data-icon="名称">`，颜色跟随文字。不用 emoji 或字符充当图标。已有：home、bank、exam、wrong、records、history、admin、layout-side、layout-top、logout、star、close、arrow、redo、shield、plus、shuffle、star-fill、note、read。
 
 ## 关键组件
 
@@ -70,6 +70,13 @@
 - **分段控件 `.seg`**：按钮组，`aria-pressed` 表示选中。
 - **选项胶囊 `.chip`**：可多选，`aria-pressed`。
 - **抽屉 `.drawer`**：右侧滑出，Esc/遮罩关闭，焦点在抽屉内循环、关闭后归还。
+
+## 收藏、笔记题库与看题模式
+
+- **收藏**：星形（空心 / 实心）加文字「收藏 / 已收藏」，蓝色；考试里的「标记」是橙色小旗、只属于那场考试，两者并排、互不影响。按钮在 `components/favorite.js`，题目卡统一在 `question-card.js` 里带上；各页只取题目编号（`/api/favorites/ids`），考试中不会带出答案。
+- **收藏 / 笔记页**（`views/saved.js`，`#/favorites`、`#/notes`）：同一页切换，两边都有「看题」「练习这些题」；练习是正常练习（`source=favorite / noted`，单次上限 200 道）。入口：电脑导航在错题本后面，手机在「我的」。
+- **看题**（`views/study.js`，`#/study`；`?file=` 看单个文件，`?source=` 看收藏或笔记）：直接显示答案，不作答、不写练习记录。范围和文件每次取 50 题；看到第几题按账号 + 范围 + 题型记在本机（`state/study-progress.js`）。未交卷时能不能看答案与搜题一致（能看，AI 隐藏）。
+- **顶部导航**有 9～10 项，每项左右留白只有 3.5–4.5px；再加入口前先量 1100、1280 宽，别把末尾几项挤出去。
 
 ## 交互约定
 

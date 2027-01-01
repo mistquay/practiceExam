@@ -8,6 +8,7 @@ import { dataTable } from "../components/table.js";
 import { toast, toastError } from "../components/toast.js";
 import { confirmDialog } from "../components/dialog.js";
 import { askAiButton } from "../components/ai-panel.js";
+import { favoriteButton, reloadFavorites } from "../components/favorite.js";
 
 /** 练习错题本的路由（错题本页、练习完成页共用） */
 export function wrongPracticePath(bank) {
@@ -100,6 +101,7 @@ export async function render(view, { navigate }) {
           { title: "连续答对", render: streak, card: "hide" },
           { title: "操作", card: "act", render: (r) => h("div", { class: "actions-inline" },
             askAiButton(r.stable_id, () => ({ kind: "wrong", choice: r.last_answer || "" })),
+            favoriteButton(r.stable_id),
             h("button", { class: "btn btn-ghost btn-sm", onclick: (e) => remove(r, e.currentTarget) }, "移除")) },
         ],
         rows,
@@ -111,6 +113,7 @@ export async function render(view, { navigate }) {
 
   async function load() {
     mount(body, loading());
+    reloadFavorites();
     try {
       rows = listOf(await listWrong(bankId));
       draw();

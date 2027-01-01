@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.config import STATIC_DIR
-from app.routers import admin, ai, auth, banks, catalog, exams, notes, practice, records, reports, self_tests
+from app.routers import admin, ai, auth, banks, catalog, exams, favorites, notes, practice, records, reports, self_tests
 from app.services.assets import (
     BUILD_ID,
     IMMUTABLE_HEADERS,
@@ -122,6 +122,7 @@ app.include_router(banks.router)
 app.include_router(catalog.router)
 app.include_router(practice.router)
 app.include_router(notes.router)
+app.include_router(favorites.router)
 app.include_router(records.router)
 app.include_router(exams.router)
 app.include_router(self_tests.router)
